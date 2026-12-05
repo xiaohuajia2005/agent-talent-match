@@ -1,0 +1,109 @@
+{
+  "schema_version": "1.0",
+  "query": {
+    "job_id": "job-0001",
+    "job_title": "高级后端工程师（AI 应用方向）",
+    "vectors": ["skill_vec", "capability_vec", "responsibility_vec", "summary_vec"],
+    "top_k_per_vector": 50,
+    "rrf_k": 60,
+    "limit": 10,
+    "include_chunks": true
+  },
+  "filter": {
+    "cities": ["杭州", "上海", "合肥"],
+    "min_years": 3,
+    "degrees": ["BACHELOR", "MASTER", "DOCTOR"],
+    "must_have_skills": ["Python"],
+    "pushed_down": true
+  },
+  "candidates": [
+    {
+      "rank": 1,
+      "candidate_id": "cand-0001",
+      "rrf_score": 0.064789,
+      "vectors_matched": 4,
+      "vector_scores": {
+        "skill_vec": 0.8642,
+        "capability_vec": 0.7931,
+        "responsibility_vec": 0.7415,
+        "summary_vec": 0.8327
+      },
+      "vector_ranks": {
+        "skill_vec": 1,
+        "capability_vec": 2,
+        "responsibility_vec": 3,
+        "summary_vec": 1
+      },
+      "payload": {
+        "city": "合肥",
+        "years_experience": 3.5,
+        "education_degrees": ["BACHELOR"],
+        "skill_names": ["Python", "FastAPI", "Qdrant"],
+        "title": "后端开发工程师",
+        "project_ids": ["proj-001", "proj-002"]
+      },
+      "chunks": [
+        {
+          "chunk_id": "cand-0001-c0",
+          "chunk_index": 0,
+          "score": 0.8213,
+          "quote": "负责向量检索服务与多路召回链路",
+          "start_offset": 0,
+          "end_offset": 15
+        },
+        {
+          "chunk_id": "cand-0001-c1",
+          "chunk_index": 1,
+          "score": 0.7802,
+          "quote": "熟悉 Python、FastAPI 与 Qdrant",
+          "start_offset": 200,
+          "end_offset": 226
+        }
+      ]
+    },
+    {
+      "rank": 2,
+      "candidate_id": "cand-0002",
+      "rrf_score": 0.032002,
+      "vectors_matched": 2,
+      "vector_scores": {
+        "skill_vec": 0.7511,
+        "summary_vec": 0.6889
+      },
+      "vector_ranks": {
+        "skill_vec": 2,
+        "summary_vec": 3
+      },
+      "payload": {
+        "city": "上海",
+        "years_experience": 5.0,
+        "education_degrees": ["MASTER"],
+        "skill_names": ["Python", "Milvus"],
+        "title": "检索平台工程师",
+        "project_ids": []
+      },
+      "chunks": [
+        {
+          "chunk_id": "cand-0002-c0",
+          "chunk_index": 0,
+          "score": 0.7011,
+          "quote": "本科及以上学历，计算机相关专业",
+          "start_offset": 0,
+          "end_offset": 15
+        }
+      ]
+    }
+  ],
+  "stats": {
+    "candidates_fused": 12,
+    "returned": 2,
+    "chunks_attached": 3,
+    "per_vector_hits": {
+      "skill_vec": 50,
+      "capability_vec": 50,
+      "responsibility_vec": 48,
+      "summary_vec": 50
+    },
+    "degraded_reason": null
+  }
+}

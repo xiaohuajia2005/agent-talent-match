@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-talent-match.local/recall_request.schema.json",
+  "title": "Recall Request",
+  "description": "多路命名向量召回请求（P2，ADR-0004 §3.1）。job 与 job_text 二选一：前者为已结构化的岗位对象（走 job.schema.json 校验），后者为自由文本 JD（由 LLM 结构化后再召回）。所有硬性条件只来自 job.hard_filters，并在 Qdrant Filter 层下推执行。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "job": {
+      "$ref": "https://schemas.agent-talent-match.local/job.schema.json",
+      "description": "结构化岗位对象；与 job_text 二选一。"
+    },
+    "job_text": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 20000,
+      "description": "自由文本 JD；与 job 二选一，服务端结构化后用于构造查询向量。"
+    },
+    "job_id": {
+      "type": "string",
+      "pattern": "^job-[A-Za-z0-9_-]{1,48}$",
+      "description": "可选。仅用于响应回显与日志；提供 job_text 时若省略，按内容哈希生成。"
+    },
+    "top_k_per_vector": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50,
+      "description": "每一路向量单独检索的条数（四路分别查询）。"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 20,
+      "description": "RRF 融合后返回的候选人数上限。"
+    },
+    "rrf_k": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 60,
+      "description": "RRF 平滑常数 k，score = Σ 1/(k + rank)。"
+    },
+    "include_chunks": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否附带原文片段引用（来自 chunks_v1）。"
+    },
+    "chunks_per_candidate": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10,
+      "default": 3,
+      "description": "每个候选人最多附带几条片段；0 等价于 include_chunks=false。"
+    }
+  },
+  "anyOf": [
+    { "required": ["job"] },
+    { "required": ["job_text"] }
+  ]
+}

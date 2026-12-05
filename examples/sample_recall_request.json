@@ -1,0 +1,9 @@
+{
+  "schema_version": "1.0",
+  "job_text": "杭州知衡数据招聘高级后端工程师（AI 应用方向），要求 3 年以上 Python 后端开发经验，熟悉 Qdrant 等多路召回与融合策略，本科及以上学历。",
+  "top_k_per_vector": 50,
+  "limit": 10,
+  "rrf_k": 60,
+  "include_chunks": true,
+  "chunks_per_candidate": 2
+}

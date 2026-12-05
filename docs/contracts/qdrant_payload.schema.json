@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-talent-match.local/qdrant_payload.schema.json",
+  "title": "Qdrant Point Payload",
+  "description": "向量库 point 的 payload 契约（P1 建立，P2 增补 chunk 点）。硬过滤字段必须扁平可索引；字段名与 job.schema.json#/properties/hard_filters/pushdown_targets 的 const 值一一对应，禁止在代码里另起字段名（见 ADR-0003 §2.4、ADR-0004 §2.4）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "doc_id",
+    "doc_kind",
+    "vector_kind",
+    "basic",
+    "education_degrees",
+    "skill_names",
+    "chunker_version",
+    "embedding_model",
+    "embedding_dim",
+    "indexed_at"
+  ],
+  "properties": {
+    "doc_id": {
+      "type": "string",
+      "pattern": "^(cand|job)-[A-Za-z0-9_-]{1,48}$",
+      "description": "所属文档 ID。候选人以 cand- 开头，岗位以 job- 开头。"
+    },
+    "doc_kind": { "type": "string", "enum": ["candidate", "job"] },
+    "vector_kind": {
+      "type": "string",
+      "enum": ["profile", "project", "job", "chunk"],
+      "description": "profile=候选人主画像点；project=单个项目点；job=岗位点；chunk=原文分块点（doc_kind 仍为父文档类型，ADR-0004 §2.4）。"
+    },
+    "basic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["city", "years_experience"],
+      "properties": {
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "用于 Qdrant keyword 过滤，对应 pushdown_targets.cities。"
+        },
+        "years_experience": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "用于 Qdrant range 过滤，对应 pushdown_targets.min_years。"
+        }
+      }
+    },
+    "education_degrees": {
+      "type": "array",
+      "maxItems": 6,
+      "items": { "type": "string", "enum": ["ASSOCIATE", "BACHELOR", "MASTER", "DOCTOR", "OTHER"] },
+      "description": "学历枚举数组，对应 pushdown_targets.degrees。"
+    },
+    "skill_names": {
+      "type": "array",
+      "maxItems": 60,
+      "items": { "type": "string", "maxLength": 48 },
+      "description": "技能名规范化数组，对应 pushdown_targets.must_have_skills。"
+    },
+    "chunk_id": {
+      "type": ["string", "null"],
+      "pattern": "^(cand|job)-[A-Za-z0-9_-]{1,80}$",
+      "description": "仅 project 点携带：该点来源的文本块 ID，用于证据回溯。"
+    },
+    "chunk_index": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "块序号，从 0 开始。"
+    },
+    "chunk_text": {
+      "type": ["string", "null"],
+      "maxLength": 4000,
+      "description": "仅 chunk 点携带：分块原文，供召回直接回传片段引用（ADR-0004 §2.4）。"
+    },
+    "start_offset": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "仅 chunk 点携带：分块在父文档中的起始字符偏移（含）。"
+    },
+    "end_offset": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "description": "仅 chunk 点携带：结束字符偏移（不含）。"
+    },
+    "project_id": {
+      "type": ["string", "null"],
+      "pattern": "^proj-[A-Za-z0-9_-]{1,48}$",
+      "description": "仅 project 点携带。"
+    },
+    "chunker_version": { "type": "string", "maxLength": 32 },
+    "embedding_model": { "const": "bge-m3" },
+    "embedding_dim": { "const": 1024 },
+    "indexed_at": { "type": "string", "format": "date-time" },
+    "source_file": { "type": "string", "maxLength": 200 },
+    "title": { "type": "string", "maxLength": 120 }
+  }
+}
