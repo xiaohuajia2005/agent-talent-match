@@ -1,0 +1,154 @@
+{
+  "schema_version": "1.0",
+  "report_id": "rpt-0001",
+  "candidate_id": "cand-0001",
+  "job_id": "job-0001",
+  "generated_at": "2026-12-05T09:40:00+08:00",
+  "engine": {
+    "llm_model": "deepseek-flash",
+    "prompt_version": "match-prompt-1.0.0",
+    "embedding_model": "bge-m3",
+    "embedding_dim": 1024,
+    "decision_rule_version": "rule-0.1.0"
+  },
+  "overall": {
+    "score": 78.5,
+    "recommendation": "MATCH",
+    "summary": "候选人在 Python 后端与向量检索方向与岗位高度重合，3 年 6 个月经验满足年限硬性条件，学历达标；主要差距在于向量集群调优经验与跨团队协作证据不足，建议进入技术面进一步验证。",
+    "must_have_pass_rate": 0.83
+  },
+  "requirements": [
+    {
+      "requirement_id": "req-001",
+      "requirement_text": "3 年以上 Python 后端开发经验，能独立负责服务端模块设计。",
+      "category": "EXPERIENCE",
+      "type": "MUST_HAVE",
+      "status": "MET",
+      "score": 92,
+      "weight": 0.35,
+      "evidences": [
+        {
+          "chunk_id": "cand-0001-c2",
+          "doc_id": "cand-0001",
+          "source_type": "resume",
+          "quote": "2021.07-2025.01 杭州云枢科技有限公司 后端开发工程师，累计 3 年 6 个月后端开发经验",
+          "start_offset": 18,
+          "end_offset": 70,
+          "verified": true,
+          "verified_at": "2026-12-05T09:38:10+08:00",
+          "verifier": "exact-match-v1"
+        }
+      ],
+      "gap_note": null
+    },
+    {
+      "requirement_id": "req-002",
+      "requirement_text": "熟悉向量数据库（Qdrant / Milvus 等），理解多路召回与融合策略。",
+      "category": "SKILL",
+      "type": "MUST_HAVE",
+      "status": "PARTIALLY_MET",
+      "score": 68,
+      "weight": 0.25,
+      "evidences": [
+        {
+          "chunk_id": "cand-0001-c3",
+          "doc_id": "cand-0001",
+          "source_type": "resume",
+          "quote": "负责简历向量化检索模块：基于 bge-m3 构建五路命名向量，并完成 Qdrant 混合召回",
+          "start_offset": 6,
+          "end_offset": 52,
+          "verified": true,
+          "verified_at": "2026-12-05T09:38:10+08:00",
+          "verifier": "exact-match-v1"
+        }
+      ],
+      "gap_note": "有 Qdrant 混合召回落地经验，但未见集群规模、量化压缩等调优证据。"
+    },
+    {
+      "requirement_id": "req-003",
+      "requirement_text": "有 LLM 应用开发经验，熟悉 LangGraph 等编排框架者优先。",
+      "category": "SKILL",
+      "type": "NICE_TO_HAVE",
+      "status": "PARTIALLY_MET",
+      "score": 60,
+      "weight": 0.15,
+      "evidences": [
+        {
+          "chunk_id": "cand-0001-c4",
+          "doc_id": "cand-0001",
+          "source_type": "resume",
+          "quote": "使用 LangGraph 搭建多轮 Agent 编排，包含工具审批与状态持久化",
+          "start_offset": 24,
+          "end_offset": 63,
+          "verified": true,
+          "verified_at": "2026-12-05T09:38:10+08:00",
+          "verifier": "exact-match-v1"
+        },
+        {
+          "chunk_id": "cand-0001-c5",
+          "doc_id": "cand-0001",
+          "source_type": "resume",
+          "quote": "参与 Agent 平台的提示词工程与效果评估",
+          "start_offset": 5,
+          "end_offset": 27,
+          "verified": false,
+          "verifier": "exact-match-v1"
+        }
+      ],
+      "gap_note": "LangGraph 经验集中在单个项目，缺少复杂分支与多 Agent 协作案例；第二条证据待复核。"
+    },
+    {
+      "requirement_id": "req-004",
+      "requirement_text": "本科及以上学历，计算机相关专业。",
+      "category": "EDUCATION",
+      "type": "MUST_HAVE",
+      "status": "MET",
+      "score": 95,
+      "weight": 0.15,
+      "evidences": [
+        {
+          "chunk_id": "cand-0001-c1",
+          "doc_id": "cand-0001",
+          "source_type": "resume",
+          "quote": "2017.09-2021.06 合肥工业大学 计算机科学与技术 工学学士",
+          "start_offset": 0,
+          "end_offset": 36,
+          "verified": true,
+          "verified_at": "2026-12-05T09:38:10+08:00",
+          "verifier": "exact-match-v1"
+        }
+      ],
+      "gap_note": null
+    },
+    {
+      "requirement_id": "req-005",
+      "requirement_text": "具备良好的跨团队沟通能力与文档沉淀习惯。",
+      "category": "OTHER",
+      "type": "NICE_TO_HAVE",
+      "status": "UNMET",
+      "score": 40,
+      "weight": 0.1,
+      "evidences": [],
+      "gap_note": "简历中未见跨团队协作、技术分享或文档产出的直接证据，判定为不满足。"
+    }
+  ],
+  "evidence_stats": {
+    "total_evidences": 5,
+    "verified_count": 4,
+    "unverified_count": 1,
+    "coverage_ratio": 0.8
+  },
+  "degraded": {
+    "is_degraded": true,
+    "reasons": [
+      "EVIDENCE_UNVERIFIED"
+    ]
+  },
+  "trace": {
+    "run_id": "run-20261205-0001",
+    "latency_ms": 8421,
+    "llm_calls": 3,
+    "tokens_in": 5120,
+    "tokens_out": 1284
+  }
+}

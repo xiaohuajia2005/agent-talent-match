@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-talent-match.local/candidate.schema.json",
+  "title": "Candidate Profile",
+  "description": "候选人画像契约（P0）。结构化字段 + claims 抽取断言。claims 中的 MET / PARTIALLY_MET 必须携带证据（见 ADR-0002）。五路 named vector 的构建口径见 ADR-0001。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "candidate_id", "basic", "skills", "experiences", "projects", "claims", "meta"],
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "description": "契约版本，破坏性变更时递增。"
+    },
+    "candidate_id": {
+      "type": "string",
+      "pattern": "^cand-[A-Za-z0-9_-]{1,48}$"
+    },
+    "basic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "target_title", "city", "years_experience", "education"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "target_title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "求职目标岗位名称。"
+        },
+        "city": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "years_experience": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "累计正式工作年限。0 表示应届生/无正式工作经历（合法值）；负数或超过 60 为非法数据。"
+        },
+        "education": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/education" }
+        },
+        "links": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "github": { "type": "string", "maxLength": 200 },
+            "blog": { "type": "string", "maxLength": 200 },
+            "portfolio": { "type": "string", "maxLength": 200 }
+          }
+        }
+      }
+    },
+    "skills": {
+      "type": "array",
+      "maxItems": 60,
+      "items": { "$ref": "#/$defs/skill" }
+    },
+    "experiences": {
+      "type": "array",
+      "maxItems": 30,
+      "items": { "$ref": "#/$defs/experience" }
+    },
+    "projects": {
+      "type": "array",
+      "maxItems": 30,
+      "items": { "$ref": "#/$defs/project" }
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "description": "简历解析得出的关键事实断言（学历、年限、技能、项目等）。每条断言独立判定状态并绑定证据。",
+      "items": { "$ref": "#/$defs/claim" }
+    },
+    "vector_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "向量索引引用（P0 仅登记契约，P1 起写入真实值）。",
+      "required": ["collection", "embedding_model", "embedding_dim", "named_vectors"],
+      "properties": {
+        "collection": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "embedding_model": { "const": "bge-m3" },
+        "embedding_dim": { "const": 1024 },
+        "named_vectors": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "description": "候选人侧固定五路 named vector，顺序与口径见 ADR-0001。",
+          "items": {
+            "type": "string",
+            "enum": ["skill_vec", "capability_vec", "project_vec", "experience_vec", "summary_vec"]
+          }
+        },
+        "indexed_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_file", "parser_version", "parsed_at", "language"],
+      "properties": {
+        "source_file": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "parser_version": { "type": "string", "maxLength": 32 },
+        "parsed_at": { "type": "string", "format": "date-time" },
+        "language": { "type": "string", "enum": ["zh", "en", "mixed"] }
+      }
+    }
+  },
+  "$defs": {
+    "education": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["degree", "school", "major"],
+      "properties": {
+        "degree": {
+          "type": "string",
+          "enum": ["ASSOCIATE", "BACHELOR", "MASTER", "DOCTOR", "OTHER"]
+        },
+        "school": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "major": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "start_year": { "type": "integer", "minimum": 1950, "maximum": 2100 },
+        "end_year": { "type": "integer", "minimum": 1950, "maximum": 2100 }
+      }
+    },
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "level"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "level": {
+          "type": "string",
+          "enum": ["BEGINNER", "INTERMEDIATE", "ADVANCED", "EXPERT"]
+        },
+        "years": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "description": "该技能使用年限，0 表示仅了解（合法）；负数非法。"
+        },
+        "last_used_year": { "type": "integer", "minimum": 1990, "maximum": 2100 }
+      }
+    },
+    "experience": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["company", "title", "start", "is_current"],
+      "properties": {
+        "company": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "start": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$" },
+        "end": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+          "description": "离职月份；is_current=true 时必须为 null。"
+        },
+        "is_current": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 800 },
+        "highlights": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "maxLength": 300 }
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "name", "role"],
+      "properties": {
+        "project_id": { "type": "string", "pattern": "^proj-[A-Za-z0-9_-]{1,48}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 800 },
+        "tech_stack": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "maxLength": 40 }
+        },
+        "highlights": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "maxLength": 300 }
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "description": "判定结果公共片段：状态 + 证据。MET / PARTIALLY_MET 必须有证据，且至少一条 verified=true。",
+      "required": ["status", "evidences"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["MET", "PARTIALLY_MET", "UNMET", "UNKNOWN"],
+          "description": "MET=已被证据充分支撑；PARTIALLY_MET=部分支撑；UNMET=证据表明不满足；UNKNOWN=信息不足，无法判定。"
+        },
+        "evidences": {
+          "type": "array",
+          "maxItems": 5,
+          "description": "证据列表。判定为 MET / PARTIALLY_MET 时不得为空。",
+          "items": { "$ref": "https://schemas.agent-talent-match.local/evidence.schema.json" }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["status"],
+            "properties": { "status": { "enum": ["MET", "PARTIALLY_MET"] } }
+          },
+          "then": {
+            "required": ["evidences"],
+            "properties": {
+              "evidences": {
+                "minItems": 1,
+                "contains": {
+                  "type": "object",
+                  "required": ["verified"],
+                  "properties": { "verified": { "const": true } }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "claim": {
+      "allOf": [
+        { "$ref": "#/$defs/verdict" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["claim_id", "field", "statement", "status", "evidences"],
+          "properties": {
+            "claim_id": { "type": "string", "pattern": "^claim-[A-Za-z0-9_-]{1,48}$" },
+            "field": {
+              "type": "string",
+              "enum": ["education", "experience", "skill", "project", "certificate", "language", "other"]
+            },
+            "statement": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "断言的自然语言表述，需可被证据直接验证。"
+            },
+            "status": {
+              "type": "string",
+              "enum": ["MET", "PARTIALLY_MET", "UNMET", "UNKNOWN"]
+            },
+            "evidences": {
+              "type": "array",
+              "maxItems": 5,
+              "items": { "$ref": "https://schemas.agent-talent-match.local/evidence.schema.json" }
+            },
+            "note": { "type": ["string", "null"], "maxLength": 300 }
+          }
+        }
+      ]
+    }
+  }
+}

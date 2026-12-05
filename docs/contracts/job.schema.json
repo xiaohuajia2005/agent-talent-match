@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-talent-match.local/job.schema.json",
+  "title": "Job Description",
+  "description": "岗位画像契约（P0）。requirements 为结构化硬性条件，claims 为 JD 抽取断言（MET / PARTIALLY_MET 必须有证据）；hard_filters 必须在 Qdrant Filter 层下推执行，禁止召回后在内存过滤（见 ADR-0001）。四路 named vector 见 ADR-0001。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "job_id", "basic", "requirements", "responsibilities", "hard_filters", "claims", "meta"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "job_id": { "type": "string", "pattern": "^job-[A-Za-z0-9_-]{1,48}$" },
+    "basic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "company", "city", "seniority", "employment_type"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "company": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "seniority": {
+          "type": "string",
+          "enum": ["JUNIOR", "MID", "SENIOR", "STAFF", "PRINCIPAL"]
+        },
+        "employment_type": {
+          "type": "string",
+          "enum": ["FULL_TIME", "PART_TIME", "INTERN", "CONTRACT"]
+        },
+        "salary_range": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max", "currency", "period"],
+          "properties": {
+            "min": { "type": "number", "minimum": 0 },
+            "max": { "type": "number", "minimum": 0 },
+            "currency": { "type": "string", "enum": ["CNY", "USD", "EUR"] },
+            "period": { "type": "string", "enum": ["MONTH", "YEAR", "DAY"] }
+          }
+        }
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": { "$ref": "#/$defs/requirement" }
+    },
+    "responsibilities": {
+      "type": "array",
+      "maxItems": 40,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    },
+    "hard_filters": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "可下推为 Qdrant Filter 的硬性筛选条件。任何在此声明的条件都不允许在 Python 侧后过滤。",
+      "required": ["cities", "min_years", "degrees", "pushdown_targets"],
+      "properties": {
+        "cities": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1, "maxLength": 32 },
+          "description": "可接受工作城市（match.any）。"
+        },
+        "min_years": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "description": "最低工作年限（range.gte）。0 表示不限经验；负数非法。"
+        },
+        "degrees": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "enum": ["ASSOCIATE", "BACHELOR", "MASTER", "DOCTOR", "OTHER"]
+          },
+          "description": "可接受学历（match.any）。"
+        },
+        "must_have_skills": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "description": "必须具备的技能关键词（match.any，命中 payload.skill_names）。"
+        },
+        "pushdown_targets": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "硬性条件到 Qdrant payload 字段的映射，P1 按此生成 Filter，禁止改写为内存过滤。",
+          "required": ["cities", "min_years", "degrees"],
+          "properties": {
+            "cities": { "const": "payload.basic.city" },
+            "min_years": { "const": "payload.basic.years_experience" },
+            "degrees": { "const": "payload.education_degrees" },
+            "must_have_skills": { "const": "payload.skill_names" }
+          }
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "maxItems": 40,
+      "description": "JD 抽取断言：把非结构化描述转为可判定条件时，必须留下原文证据。",
+      "items": { "$ref": "#/$defs/claim" }
+    },
+    "vector_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collection", "embedding_model", "embedding_dim", "named_vectors"],
+      "properties": {
+        "collection": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "embedding_model": { "const": "bge-m3" },
+        "embedding_dim": { "const": 1024 },
+        "named_vectors": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "description": "岗位侧固定四路 named vector，顺序与口径见 ADR-0001。",
+          "items": {
+            "type": "string",
+            "enum": ["skill_vec", "capability_vec", "responsibility_vec", "summary_vec"]
+          }
+        },
+        "indexed_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "parser_version", "parsed_at", "language"],
+      "properties": {
+        "source": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "parser_version": { "type": "string", "maxLength": 32 },
+        "parsed_at": { "type": "string", "format": "date-time" },
+        "language": { "type": "string", "enum": ["zh", "en", "mixed"] }
+      }
+    }
+  },
+  "$defs": {
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requirement_id", "text", "category", "type", "weight"],
+      "properties": {
+        "requirement_id": { "type": "string", "pattern": "^req-[A-Za-z0-9_-]{1,48}$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "category": {
+          "type": "string",
+          "enum": ["SKILL", "EXPERIENCE", "EDUCATION", "CERTIFICATE", "RESPONSIBILITY", "OTHER"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["MUST_HAVE", "NICE_TO_HAVE"]
+        },
+        "min_years": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "description": "该条要求的最低年限。0 表示不限；负数非法。"
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "匹配打分权重，同一岗位内权重之和应约等于 1。"
+        },
+        "related_claim_ids": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "type": "string", "pattern": "^claim-[A-Za-z0-9_-]{1,48}$" }
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "description": "与 candidate.schema.json 保持一致的判定片段：MET / PARTIALLY_MET 必须有证据且至少一条 verified=true。",
+      "required": ["status", "evidences"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["MET", "PARTIALLY_MET", "UNMET", "UNKNOWN"]
+        },
+        "evidences": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "$ref": "https://schemas.agent-talent-match.local/evidence.schema.json" }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["status"],
+            "properties": { "status": { "enum": ["MET", "PARTIALLY_MET"] } }
+          },
+          "then": {
+            "required": ["evidences"],
+            "properties": {
+              "evidences": {
+                "minItems": 1,
+                "contains": {
+                  "type": "object",
+                  "required": ["verified"],
+                  "properties": { "verified": { "const": true } }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "claim": {
+      "allOf": [
+        { "$ref": "#/$defs/verdict" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["claim_id", "field", "statement", "status", "evidences"],
+          "properties": {
+            "claim_id": { "type": "string", "pattern": "^claim-[A-Za-z0-9_-]{1,48}$" },
+            "field": {
+              "type": "string",
+              "enum": ["experience", "skill", "education", "responsibility", "certificate", "other"]
+            },
+            "statement": { "type": "string", "minLength": 1, "maxLength": 300 },
+            "status": {
+              "type": "string",
+              "enum": ["MET", "PARTIALLY_MET", "UNMET", "UNKNOWN"]
+            },
+            "evidences": {
+              "type": "array",
+              "maxItems": 5,
+              "items": { "$ref": "https://schemas.agent-talent-match.local/evidence.schema.json" }
+            },
+            "linked_requirement_id": {
+              "type": "string",
+              "pattern": "^req-[A-Za-z0-9_-]{1,48}$"
+            },
+            "note": { "type": ["string", "null"], "maxLength": 300 }
+          }
+        }
+      ]
+    }
+  }
+}

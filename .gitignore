@@ -1,0 +1,60 @@
+# ============================================================
+# agent-talent-match / P0
+# 目标：仓库只保留源码、契约与文档；运行产物、密钥、二进制一律不入库
+# ============================================================
+
+# ---------- Python 虚拟环境 ----------
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ---------- Python 编译缓存与构建产物 ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+*.so
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# ---------- 测试 / 类型检查 / 格式化缓存 ----------
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# ---------- 数据库（data/ 下的 sqlite 运行态数据禁止入库） ----------
+data/*.sqlite
+data/*.sqlite3
+data/*.sqlite-journal
+data/*.sqlite-wal
+data/*.sqlite-shm
+data/*.db
+checkpoints.sqlite
+checkpoints.sqlite-*
+
+# ---------- 环境变量与密钥 ----------
+.env
+*.env
+.env.*
+!.env.example
+
+# ---------- 上传目录与临时文件 ----------
+uploads/
+*.pdf
+*.tmp
+*.temp
+*.log
+
+# ---------- 编辑器 / 操作系统 ----------
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini

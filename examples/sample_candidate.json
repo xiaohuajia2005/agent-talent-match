@@ -1,0 +1,220 @@
+{
+  "schema_version": "1.0",
+  "candidate_id": "cand-0001",
+  "basic": {
+    "name": "陈思远",
+    "target_title": "高级后端工程师（AI 应用方向）",
+    "city": "合肥",
+    "years_experience": 3.5,
+    "education": [
+      {
+        "degree": "BACHELOR",
+        "school": "合肥工业大学",
+        "major": "计算机科学与技术",
+        "start_year": 2017,
+        "end_year": 2021
+      }
+    ],
+    "links": {
+      "github": "https://example.com/chensiyuan"
+    }
+  },
+  "skills": [
+    {
+      "name": "Python",
+      "level": "ADVANCED",
+      "years": 4,
+      "last_used_year": 2026
+    },
+    {
+      "name": "FastAPI",
+      "level": "ADVANCED",
+      "years": 3,
+      "last_used_year": 2026
+    },
+    {
+      "name": "PostgreSQL",
+      "level": "INTERMEDIATE",
+      "years": 3,
+      "last_used_year": 2026
+    },
+    {
+      "name": "Qdrant",
+      "level": "INTERMEDIATE",
+      "years": 1.5,
+      "last_used_year": 2026
+    },
+    {
+      "name": "Docker",
+      "level": "INTERMEDIATE",
+      "years": 3,
+      "last_used_year": 2025
+    },
+    {
+      "name": "LangGraph",
+      "level": "INTERMEDIATE",
+      "years": 1,
+      "last_used_year": 2026
+    }
+  ],
+  "experiences": [
+    {
+      "company": "杭州云枢科技有限公司",
+      "title": "后端开发工程师",
+      "start": "2021-07",
+      "end": "2025-01",
+      "is_current": false,
+      "description": "负责招聘 SaaS 的简历解析与检索后端，主导检索链路的性能优化。",
+      "highlights": [
+        "将简历解析平均耗时从 4.2s 降至 1.1s",
+        "主导一次从单库检索到多路向量召回的架构改造"
+      ]
+    },
+    {
+      "company": "合肥智聘网络科技有限公司",
+      "title": "高级后端工程师",
+      "start": "2025-02",
+      "end": null,
+      "is_current": true,
+      "description": "负责 AI 招聘匹配平台的服务端与 Agent 编排，对接向量检索与 LLM 结构化输出。",
+      "highlights": [
+        "落地证据链校验模块，将报告幻觉率压到 3% 以内",
+        "搭建基于 LangGraph 的多轮匹配流程并接入人工审批"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "project_id": "proj-001",
+      "name": "智聘简历匹配平台",
+      "role": "后端负责人",
+      "description": "面向中小企业的简历-JD 匹配系统，覆盖解析、向量化、召回、重排与报告生成。",
+      "tech_stack": [
+        "Python",
+        "FastAPI",
+        "Qdrant",
+        "bge-m3",
+        "LangGraph"
+      ],
+      "highlights": [
+        "设计候选人五路命名向量与岗位四路命名向量的召回策略",
+        "硬过滤全部下推到 Qdrant Filter，召回阶段不再做内存过滤"
+      ]
+    },
+    {
+      "project_id": "proj-002",
+      "name": "简历解析服务",
+      "role": "核心开发",
+      "description": "PDF/DOCX 简历解析与结构化抽取服务，输出符合 candidate.schema.json 的 JSON。",
+      "tech_stack": [
+        "Python",
+        "FastAPI",
+        "PostgreSQL"
+      ],
+      "highlights": [
+        "支持 12 类字段抽取，字段级证据回溯覆盖率达 96%"
+      ]
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "claim-001",
+      "field": "education",
+      "statement": "候选人拥有合肥工业大学计算机科学与技术专业工学学士学位（2017.09-2021.06）。",
+      "status": "MET",
+      "evidences": [
+        {
+          "chunk_id": "cand-0001-c1",
+          "doc_id": "cand-0001",
+          "source_type": "resume",
+          "quote": "2017.09-2021.06 合肥工业大学 计算机科学与技术 工学学士",
+          "start_offset": 0,
+          "end_offset": 36,
+          "verified": true,
+          "verified_at": "2026-12-05T09:31:12+08:00",
+          "verifier": "exact-match-v1"
+        }
+      ],
+      "note": null
+    },
+    {
+      "claim_id": "claim-002",
+      "field": "experience",
+      "statement": "候选人累计拥有 3 年 6 个月后端开发经验。",
+      "status": "MET",
+      "evidences": [
+        {
+          "chunk_id": "cand-0001-c2",
+          "doc_id": "cand-0001",
+          "source_type": "resume",
+          "quote": "2021.07-2025.01 杭州云枢科技有限公司 后端开发工程师，累计 3 年 6 个月后端开发经验",
+          "start_offset": 18,
+          "end_offset": 70,
+          "verified": true,
+          "verified_at": "2026-12-05T09:31:12+08:00",
+          "verifier": "exact-match-v1"
+        }
+      ],
+      "note": null
+    },
+    {
+      "claim_id": "claim-003",
+      "field": "skill",
+      "statement": "候选人具备基于 bge-m3 的多路向量构建与 Qdrant 召回实践经验。",
+      "status": "PARTIALLY_MET",
+      "evidences": [
+        {
+          "chunk_id": "cand-0001-c3",
+          "doc_id": "cand-0001",
+          "source_type": "resume",
+          "quote": "负责简历向量化检索模块：基于 bge-m3 构建五路命名向量，并完成 Qdrant 混合召回",
+          "start_offset": 6,
+          "end_offset": 52,
+          "verified": true,
+          "verified_at": "2026-12-05T09:31:12+08:00",
+          "verifier": "exact-match-v1"
+        }
+      ],
+      "note": "经验集中在检索侧，缺少大规模集群调优与量化压缩实践。"
+    },
+    {
+      "claim_id": "claim-004",
+      "field": "skill",
+      "statement": "候选人具备 LangGraph 编排与人工审批节点的落地经验。",
+      "status": "PARTIALLY_MET",
+      "evidences": [
+        {
+          "chunk_id": "cand-0001-c4",
+          "doc_id": "cand-0001",
+          "source_type": "resume",
+          "quote": "使用 LangGraph 搭建多轮 Agent 编排，包含工具审批与状态持久化",
+          "start_offset": 24,
+          "end_offset": 63,
+          "verified": true,
+          "verified_at": "2026-12-05T09:31:12+08:00",
+          "verifier": "exact-match-v1"
+        }
+      ],
+      "note": "仅单个项目内使用，未体现跨团队推广或复杂分支治理。"
+    }
+  ],
+  "vector_ref": {
+    "collection": "candidates_v1",
+    "embedding_model": "bge-m3",
+    "embedding_dim": 1024,
+    "named_vectors": [
+      "skill_vec",
+      "capability_vec",
+      "project_vec",
+      "experience_vec",
+      "summary_vec"
+    ],
+    "indexed_at": "2026-12-05T09:32:00+08:00"
+  },
+  "meta": {
+    "source_file": "uploads/cand-0001.pdf",
+    "parser_version": "parser-0.1.0",
+    "parsed_at": "2026-12-05T09:30:40+08:00",
+    "language": "zh"
+  }
+}

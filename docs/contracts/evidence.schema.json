@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-talent-match.local/evidence.schema.json",
+  "title": "Evidence",
+  "description": "证据片段契约（P0）。一条 evidence = 对原始文档某个 chunk 内一段连续文本的逐字引用。规则：MET / PARTIALLY_MET 结论必须至少携带一条 evidence，且至少一条 verified=true（见 ADR-0002）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["chunk_id", "quote", "start_offset", "end_offset", "verified"],
+  "properties": {
+    "chunk_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^(cand|job)-[A-Za-z0-9_-]{1,80}$",
+      "description": "来源分块 ID。cand-* 表示简历 chunk，job-* 表示 JD chunk；必须能在 Qdrant payload 中命中。"
+    },
+    "doc_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96,
+      "description": "来源文档 ID（简历文件或 JD 记录 ID）。"
+    },
+    "source_type": {
+      "type": "string",
+      "enum": ["resume", "jd"],
+      "description": "证据来源类型，必须与 chunk_id 前缀一致：cand-* -> resume，job-* -> jd。"
+    },
+    "quote": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "description": "原文片段，必须逐字引用，禁止改写、缩写、翻译或拼接多段文本。"
+    },
+    "start_offset": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "quote 在 chunk 全文中的起始字符偏移（含）。字符索引，不是字节索引。"
+    },
+    "end_offset": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "结束字符偏移（不含），必须大于 start_offset，且 end_offset - start_offset 应等于 quote 的字符数。"
+    },
+    "verified": {
+      "type": "boolean",
+      "description": "是否已由程序回查通过（chunk 存在 + quote 可在原文精确匹配 + 偏移一致）。false 表示待复核，不得单独支撑 MET 结论。"
+    },
+    "verified_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "回查时间（ISO 8601）。verified=false 时应留空。"
+    },
+    "verifier": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "校验器标识，例如 exact-match-v1。"
+    }
+  }
+}

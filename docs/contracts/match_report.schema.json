@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-talent-match.local/match_report.schema.json",
+  "title": "Match Report",
+  "description": "匹配报告契约（P0）。每条 requirement 结论为 MET / PARTIALLY_MET 时必须携带至少一条 verified=true 的证据；无证据的结论只能落为 UNMET / UNKNOWN 并标记 degraded（见 ADR-0002）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "report_id",
+    "candidate_id",
+    "job_id",
+    "generated_at",
+    "engine",
+    "overall",
+    "requirements",
+    "evidence_stats",
+    "degraded",
+    "trace"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "report_id": { "type": "string", "pattern": "^rpt-[A-Za-z0-9_-]{1,48}$" },
+    "candidate_id": { "type": "string", "pattern": "^cand-[A-Za-z0-9_-]{1,48}$" },
+    "job_id": { "type": "string", "pattern": "^job-[A-Za-z0-9_-]{1,48}$" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["llm_model", "prompt_version", "embedding_model", "embedding_dim", "decision_rule_version"],
+      "properties": {
+        "llm_model": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "prompt_version": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "embedding_model": { "const": "bge-m3" },
+        "embedding_dim": { "const": 1024 },
+        "decision_rule_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "判定规则版本号，用于报告可复现。"
+        }
+      }
+    },
+    "overall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "recommendation", "summary", "must_have_pass_rate"],
+      "properties": {
+        "score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "recommendation": {
+          "type": "string",
+          "enum": ["STRONG_MATCH", "MATCH", "WEAK_MATCH", "NO_MATCH"]
+        },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "must_have_pass_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "MUST_HAVE 要求通过率（PARTIALLY_MET 按 0.5 计）。"
+        }
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": { "$ref": "#/$defs/requirement_result" }
+    },
+    "evidence_stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total_evidences", "verified_count", "unverified_count", "coverage_ratio"],
+      "properties": {
+        "total_evidences": { "type": "integer", "minimum": 0, "maximum": 200 },
+        "verified_count": { "type": "integer", "minimum": 0, "maximum": 200 },
+        "unverified_count": { "type": "integer", "minimum": 0, "maximum": 200 },
+        "coverage_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "已给出结论的 requirement 中带有效证据的占比。"
+        }
+      }
+    },
+    "degraded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["is_degraded", "reasons"],
+      "properties": {
+        "is_degraded": { "type": "boolean" },
+        "reasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "LLM_STRUCTURED_OUTPUT_FAILED",
+              "EVIDENCE_NOT_FOUND",
+              "EVIDENCE_UNVERIFIED",
+              "OFFSET_MISMATCH",
+              "PARSE_PARTIAL",
+              "UPSTREAM_TIMEOUT"
+            ]
+          },
+          "description": "降级原因。is_degraded=false 时只允许 [\"NONE\"]。"
+        }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "latency_ms", "llm_calls"],
+      "properties": {
+        "run_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "latency_ms": { "type": "integer", "minimum": 0 },
+        "llm_calls": { "type": "integer", "minimum": 0 },
+        "tokens_in": { "type": "integer", "minimum": 0 },
+        "tokens_out": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "verdict": {
+      "type": "object",
+      "description": "匹配结论：MET / PARTIALLY_MET 必须有证据，且至少一条 verified=true。",
+      "required": ["status", "evidences"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["MET", "PARTIALLY_MET", "UNMET", "UNKNOWN"]
+        },
+        "evidences": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "$ref": "https://schemas.agent-talent-match.local/evidence.schema.json" }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["status"],
+            "properties": { "status": { "enum": ["MET", "PARTIALLY_MET"] } }
+          },
+          "then": {
+            "required": ["evidences"],
+            "properties": {
+              "evidences": {
+                "minItems": 1,
+                "contains": {
+                  "type": "object",
+                  "required": ["verified"],
+                  "properties": { "verified": { "const": true } }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "requirement_result": {
+      "allOf": [
+        { "$ref": "#/$defs/verdict" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirement_id",
+            "requirement_text",
+            "category",
+            "type",
+            "status",
+            "score",
+            "weight",
+            "evidences",
+            "gap_note"
+          ],
+          "properties": {
+            "requirement_id": { "type": "string", "pattern": "^req-[A-Za-z0-9_-]{1,48}$" },
+            "requirement_text": { "type": "string", "minLength": 1, "maxLength": 300 },
+            "category": {
+              "type": "string",
+              "enum": ["SKILL", "EXPERIENCE", "EDUCATION", "CERTIFICATE", "RESPONSIBILITY", "OTHER"]
+            },
+            "type": { "type": "string", "enum": ["MUST_HAVE", "NICE_TO_HAVE"] },
+            "status": {
+              "type": "string",
+              "enum": ["MET", "PARTIALLY_MET", "UNMET", "UNKNOWN"]
+            },
+            "score": { "type": "number", "minimum": 0, "maximum": 100 },
+            "weight": { "type": "number", "minimum": 0, "maximum": 1 },
+            "evidences": {
+              "type": "array",
+              "maxItems": 5,
+              "items": { "$ref": "https://schemas.agent-talent-match.local/evidence.schema.json" }
+            },
+            "gap_note": {
+              "type": ["string", "null"],
+              "maxLength": 300,
+              "description": "差距说明。UNMET 时必须给出非空说明；其余状态可为 null。"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
