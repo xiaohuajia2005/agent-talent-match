@@ -1,8 +1,8 @@
 # 项目进度（Progress）
 
 > 更新时间：2026-12-05
-> 当前阶段：**P4（MatchReport 持久化 + 可解释加权打分 + 召回-精判评测基线）**
-> 状态：**待 owner 验收**（验收通过后进入 P5）
+> 当前阶段：**P4 已验收；P4.5 真实链路验证准备中**
+> 状态：**P1~P4 已分批提交 git（`59f0003`/`f65f9cb`/`33817a0`/`ef2217b`）；真实链路等待 LLM/Embedding 端点**
 
 ## 阶段看板
 
@@ -12,8 +12,9 @@
 | P1 数据与检索底座 | ✅ 已验收（2026-12-05） | 62 passed / 1 skipped；FastAPI 5 接口 |
 | P2 召回与 JD 解析 | ✅ 已验收（2026-12-05） | 116 passed / 2 skipped；`/match/recall`、`/jobs/parse` |
 | P3 精判与人工门控 | ✅ 已验收（2026-12-05） | 最终 **177 passed / 2 skipped**；含验收补丁「精判漏判闸门」 |
-| P4 报告与评测 | 🟡 待验收 | **229 passed / 4 skipped**（含集成 231 passed / 2 skipped）；新增报告表 + 打分纯函数 + 两个查询接口 + 评测脚本 |
-| P5 前端与批量运营 | ⚪ 未开始 | 依赖 P4 验收 |
+| P4 报告与评测 | ✅ 已验收（2026-12-05） | **229 passed / 4 skipped**（集成 231/2）；git `ef2217b` |
+| P4.5 真实链路验证 | 🟡 准备完成，待端点 | Qdrant 独立进程 + 样例数据 + runbook + ADR-0007；等 `.env` 填 Key 后跑 write→recall→HITL→report→live eval |
+| P5 前端与批量运营 | ⚪ 未开始 | 依赖 P4.5 真实链路结论 |
 
 ## P4 产物清单
 
@@ -59,22 +60,40 @@
 8. **评测不与 CI 绑定**：脚本只算数、只落盘；样例集自带预测快照，`pytest` 里只断言"指标算法与样例数值稳定"，不触真实检索。
 9. **approve 后打分失败要响**：`REPORT_BUILD_FAILED` 直接 500（岗位缺 requirements 等），不产生"看起来通过但没报告"的静默状态。
 
+## P4.5 真实链路验证准备（2026-12-05）
+
+| 产物 | 路径 | 说明 |
+| --- | --- | --- |
+| ADR：真实链路 | `docs/adr/0007-live-validation.md` | Qdrant 独立 exe、统一 `LLM_*` 覆盖、报告指标口径 |
+| Runbook | `docs/runbooks/live-validation.md` | 0 前置清单 → 1 启动 → 2 写数据 → 3 召回自检 → 4 精判 HITL → 5 approve 落库 → 6 live 评测 → 7 指标汇总 → 8 故障对照 |
+| Qdrant 初始化 | `scripts/init_qdrant.py` | 幂等建集合 + payload 索引，向量定义只来自 `app/config.py` + `app/ingest/vectors.py`，打印 points |
+| 样例数据 | `scripts/make_live_samples.py` → `samples/live/` | 1 个 job（`job-live-0001`）+ 3 份 PDF（强/中/弱；弱简历北京/Java 验证 hard filter） |
+| 入库驱动 | `scripts/live_ingest.py` | 纯标准库 POST：`--job` / `--resume` / `--recall-job`（multipart 手拼，不引新依赖） |
+| 指标汇总 | `app/evaluation/report_metrics.py` + `scripts/live_metrics.py` | 分数档位、UNKNOWN 占比、缺证据占比、证据命中率、人工复核比例；输出 `eval/reports/live_metrics_*.json` |
+| 配置覆盖 | `app/config.py` + `app/clients/llm.py` | 新增 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL`，齐全时作为 `llm-env` 插到降级链最前；只配 URL 不插 |
+| 报表读取 | `app/report/store.py` | 新增 `list_all(limit)`，仅供离线汇总，不进 HTTP 契约 |
+| 单测 | `tests/test_report_metrics.py`、`tests/test_llm_client.py` | 新增 6 例（4 指标 + 2 配置装配），全 Mock、零网络 |
+
+校验：`python -m pytest` ✅ **235 passed / 4 skipped**；`python scripts/validate_contracts.py` ✅ **ERROR 0 / WARN 0**。
+
 ## 已知偏差 / 待确认
 
 | 项 | 说明 | 影响 |
 | --- | --- | --- |
-| 无真实 LLM / Embedding Key | 全链路仍跑 Mock；真实模型的判定分布、证据命中率未知 | P4 评测样例只是"指标算法演示"，不能当质量结论 |
-| Qdrant 集成测试仍未实跑 | 本机无 Docker，`RUN_QDRANT_INTEGRATION=1` 从未执行 | 与 P1/P2/P3 同一遗留项 |
-| 评测 `--live` 未实跑 | 需要真实 Qdrant；样例集不含 `job` 对象，live 模式会跳过并在 `notes` 记录 | 接入真实环境后需产出一份 live 报告 |
+| 无真实 LLM / Embedding Key | `scripts/init_qdrant.py`、样例数据、runbook 已就绪，但 `.env` 里 `LLM_*` / `EMBEDDING_BASE_URL` 仍为空 | 真实链路的判定分布、证据命中率、分数分布尚未产出 |
+| Qdrant 集成测试仍未实跑 | 本机无 Docker；已改为 Windows 独立 exe 路径，`RUN_QDRANT_INTEGRATION=1` 待真实端口起来后补跑 | 与 P1/P2/P3 同一遗留项 |
+| 评测 `--live` 未实跑 | 样例黄金集 `job` 是骨架，live 前需替换成 `samples/live/job-backend-0001.json` | 接入真实环境后需产出一份 live 报告 |
+| 样例简历正文为英文 | `tests/utils/pdf_factory.py` 文本层 latin-1，中文会变 `?` | 中文简历需换生成方式；不影响英文样本的链路验证 |
 | 报告列表无独立响应 schema | 复用 `report.schema.json` 校验数组内每条，`count`/`job_id`/`limit` 在代码层校验 | 若后续前端强依赖包装结构，再补 `report_list.schema.json` |
 | approve 携带 degraded 候选人 | 当前允许入库（人工已确认标记），报告内保留 `needs_manual_check` / `risk_flags` | 若业务要求"有降级则禁止入库"，需改 approve 分支并补契约 |
 | 目录名仍非 ASCII | 项目目录两个连字符是 `U+2011`（owner 称已改名，实测未改） | 手动 `cd` 需复制真实路径；不影响代码与 git |
-| git 基线仍停在 P0 | 仓库只有 `a25135e` 一个提交，P1~P4 产物仍未跟踪/已修改 | 需 owner 按阶段补提交 |
+| git 基线 | P0~P4 已分阶段提交：`a25135e` → `59f0003` → `f65f9cb` → `33817a0` → `ef2217b`；工作区 clean | P4.5 改动需单独提交（如 `chore(live): 真实链路验证准备`） |
 | 报告表无删除/失效接口 | 只读设计，`approve` 幂等覆盖同 `report_id` | 撤回/作废属后续运营需求 |
 
-## 下一步（P5 启动前）
+## 下一步（P4.5 → P5）
 
-1. owner 按 P4 报告 §C5 逐条验收，并分批提交 P1~P4 git 基线；
-2. 提供真实 LLM / Embedding Key，跑一次真实召回 + 精判 + 报告，核对分数与证据质量；
-3. 装 Docker 跑 `RUN_QDRANT_INTEGRATION=1`，补齐 P1/P2 遗留验证；
-4. P5 设计输入：前端（候选人列表 / 报告详情 / 审批操作）、批量异步评分、报告导出；本阶段已把只读数据面（报告表 + 两个 GET）准备好。
+1. 起 Qdrant（`C:\Users\qianzhou\qdrant\qdrant.exe`）→ `python scripts\init_qdrant.py`；
+2. 在 `.env` 填 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL` 与 `EMBEDDING_BASE_URL`，按 `docs/runbooks/live-validation.md` 跑完整链路；
+3. 产出 live 评测 + `live_metrics.py` 指标，写 Mock vs 真实对比小结；
+4. 补跑 `RUN_QDRANT_INTEGRATION=1`，关闭"Qdrant 集成从未实跑"这条遗留；
+5. P5 设计输入：前端（候选人列表 / 报告详情 / 审批操作）、批量异步评分、报告导出。

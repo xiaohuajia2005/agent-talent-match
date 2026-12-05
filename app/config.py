@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     examples_dir: str = "examples"
 
     # ---------- LLM 降级链 ----------
+    # 统一覆盖（可选）：只填一组 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL 时，
+    # 会作为“首选后端”插到降级链最前面；三套 *_PRIMARY/SECONDARY/TERTIARY 仍可并存做兜底。
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+
     llm_primary_model: str = "qwen3-flash"
     llm_primary_base_url: str = ""
     llm_primary_api_key: str = ""

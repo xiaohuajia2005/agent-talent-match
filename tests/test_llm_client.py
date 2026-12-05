@@ -64,6 +64,32 @@ def test_backend_order_is_fixed() -> None:
     assert models == ["qwen3-flash", "seed-2.0-lite", "deepseek-flash"]
 
 
+def test_generic_llm_env_overrides_are_prepended() -> None:
+    """只配一组 LLM_BASE_URL/API_KEY/MODEL 时，它排在降级链最前。"""
+
+    settings = Settings(
+        llm_base_url="https://relay/v1",
+        llm_api_key="sk-test",
+        llm_model="gpt-4o-mini",
+    )
+
+    backends = build_backends(settings)
+
+    assert backends[0].name == "llm-env"
+    assert backends[0].model == "gpt-4o-mini"
+    assert backends[0].base_url == "https://relay/v1"
+    assert backends[0].configured is True
+    assert [b.name for b in backends[1:]] == ["qwen3-flash", "seed-2.0-lite", "deepseek-flash"]
+
+
+def test_generic_llm_env_requires_both_url_and_key() -> None:
+    settings = Settings(llm_base_url="https://relay/v1", llm_api_key="")
+
+    names = [b.name for b in build_backends(settings)]
+
+    assert "llm-env" not in names
+
+
 def test_fallback_success_uses_primary() -> None:
     primary = FixedLLM("qwen3-flash", {"from": "primary"})
     backup = FixedLLM("seed-2.0-lite", {"from": "secondary"})

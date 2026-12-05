@@ -124,6 +124,19 @@ class ReportStore:
         ).fetchone()
         return int(row["n"]) if row else 0
 
+    def list_all(self, *, limit: int = 1000) -> list[dict[str, Any]]:
+        """按审批时间倒序取最近 N 份正式报告（供离线指标汇总用）。"""
+
+        rows = self._conn.execute(
+            """
+            SELECT payload FROM match_reports
+             ORDER BY approved_at DESC, report_id ASC
+             LIMIT ?
+            """,
+            (int(limit),),
+        ).fetchall()
+        return [json.loads(row["payload"]) for row in rows]
+
     def close(self) -> None:
         with self._lock:
             try:

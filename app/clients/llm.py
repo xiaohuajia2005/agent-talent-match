@@ -331,26 +331,40 @@ class FallbackLLMClient(LLMClient):
 
 
 def build_backends(settings: Settings) -> list[LLMBackend]:
-    return [
-        LLMBackend(
-            name="qwen3-flash",
-            model=settings.llm_primary_model,
-            base_url=settings.llm_primary_base_url,
-            api_key=settings.llm_primary_api_key,
-        ),
-        LLMBackend(
-            name="seed-2.0-lite",
-            model=settings.llm_secondary_model,
-            base_url=settings.llm_secondary_base_url,
-            api_key=settings.llm_secondary_api_key,
-        ),
-        LLMBackend(
-            name="deepseek-flash",
-            model=settings.llm_tertiary_model,
-            base_url=settings.llm_tertiary_base_url,
-            api_key=settings.llm_tertiary_api_key,
-        ),
-    ]
+    backends: list[LLMBackend] = []
+    # 统一覆盖：只配一组 LLM_* 时优先用它，减少 .env 里重复三套的负担
+    if settings.llm_base_url and settings.llm_api_key:
+        backends.append(
+            LLMBackend(
+                name="llm-env",
+                model=settings.llm_model or settings.llm_primary_model,
+                base_url=settings.llm_base_url,
+                api_key=settings.llm_api_key,
+            )
+        )
+    backends.extend(
+        [
+            LLMBackend(
+                name="qwen3-flash",
+                model=settings.llm_primary_model,
+                base_url=settings.llm_primary_base_url,
+                api_key=settings.llm_primary_api_key,
+            ),
+            LLMBackend(
+                name="seed-2.0-lite",
+                model=settings.llm_secondary_model,
+                base_url=settings.llm_secondary_base_url,
+                api_key=settings.llm_secondary_api_key,
+            ),
+            LLMBackend(
+                name="deepseek-flash",
+                model=settings.llm_tertiary_model,
+                base_url=settings.llm_tertiary_base_url,
+                api_key=settings.llm_tertiary_api_key,
+            ),
+        ]
+    )
+    return backends
 
 
 def build_llm_client(settings: Settings | None = None) -> LLMClient:
