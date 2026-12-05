@@ -67,7 +67,9 @@ def _fill_live_predictions(records: list[dict[str, Any]], *, limit: int) -> list
         if not isinstance(job, dict):
             filled.append(f"record#{index} 缺少 job 对象，已跳过 live 召回")
             continue
-        params = service.build_params(job=job, job_id=record.get("job_id"), limit=limit)
+        params = service.build_params(
+            job=job, job_text=None, job_id=record.get("job_id"), limit=limit
+        )
         result = service.recall(params)
         record["predicted_candidates"] = [
             item.get("candidate_id")

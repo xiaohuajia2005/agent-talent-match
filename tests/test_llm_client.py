@@ -51,6 +51,8 @@ def test_mock_llm_is_isolated_copy() -> None:
 
 def test_backend_order_is_fixed() -> None:
     settings = Settings(
+        llm_base_url="",
+        llm_api_key="",
         llm_primary_base_url="https://a/v1",
         llm_primary_api_key="k1",
         llm_secondary_base_url="https://b/v1",
@@ -134,6 +136,8 @@ def test_build_llm_client_without_config_raises() -> None:
         build_llm_client(
             Settings(
                 mock_llm=False,
+                llm_base_url="",
+                llm_api_key="",
                 llm_primary_base_url="",
                 llm_primary_api_key="",
                 llm_secondary_base_url="",
@@ -149,6 +153,8 @@ def test_build_llm_client_skips_unconfigured_backends() -> None:
     client = build_llm_client(
         Settings(
             mock_llm=False,
+            llm_base_url="",
+            llm_api_key="",
             llm_primary_base_url="",
             llm_primary_api_key="",
             llm_secondary_base_url="https://ark/v3",
