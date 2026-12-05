@@ -1,0 +1,108 @@
+{
+  "schema_version": "1.0",
+  "thread_id": "thread-0001abcdef",
+  "job_id": "job-0001",
+  "status": "AWAITING_REVIEW",
+  "next": ["human_review"],
+  "retry_count": 0,
+  "max_retries": 2,
+  "retry_exhausted": false,
+  "needs_manual_check": false,
+  "draft": {
+    "schema_version": "1.0",
+    "thread_id": "thread-0001abcdef",
+    "job_id": "job-0001",
+    "status": "DRAFT",
+    "generated_at": "2026-12-05T03:00:00+00:00",
+    "finalized_at": null,
+    "candidates": [
+      {
+        "candidate_id": "cand-0001",
+        "needs_manual_check": false,
+        "summary": "Python 与向量检索栈匹配，年限证据仅覆盖技术栈，需人工确认工作年限。",
+        "degraded_reason": null,
+        "attempts": 1,
+        "verdict_counts": {
+          "MET": 1,
+          "PARTIALLY_MET": 1,
+          "UNMET": 0,
+          "UNKNOWN": 3
+        },
+        "requirement_verdicts": [
+          {
+            "requirement_id": "req-001",
+            "verdict": "PARTIALLY_MET",
+            "rationale": "片段证明 Python 技术栈，但未直接给出 3 年以上年限，按部分满足处理。",
+            "evidences": [
+              {
+                "chunk_id": "cand-0001-c1",
+                "doc_id": "cand-0001",
+                "source_type": "resume",
+                "quote": "熟悉 Python、FastAPI 与 Qdrant",
+                "start_offset": 200,
+                "end_offset": 226,
+                "verified": true,
+                "verified_at": "2026-12-05T03:00:00+00:00",
+                "verifier": "exact-match-v1"
+              }
+            ]
+          },
+          {
+            "requirement_id": "req-002",
+            "verdict": "MET",
+            "rationale": "原文明确写了负责向量检索服务与多路召回链路。",
+            "evidences": [
+              {
+                "chunk_id": "cand-0001-c0",
+                "doc_id": "cand-0001",
+                "source_type": "resume",
+                "quote": "负责向量检索服务与多路召回链路",
+                "start_offset": 0,
+                "end_offset": 15,
+                "verified": true,
+                "verified_at": "2026-12-05T03:00:00+00:00",
+                "verifier": "exact-match-v1"
+              }
+            ]
+          },
+          {
+            "requirement_id": "req-003",
+            "verdict": "UNKNOWN",
+            "rationale": "本次召回的片段未涉及 LLM 应用或 LangGraph。",
+            "evidences": []
+          },
+          {
+            "requirement_id": "req-004",
+            "verdict": "UNKNOWN",
+            "rationale": "片段未包含学历信息，无法判定。",
+            "evidences": []
+          },
+          {
+            "requirement_id": "req-005",
+            "verdict": "UNKNOWN",
+            "rationale": "片段未涉及跨团队沟通与文档习惯。",
+            "evidences": []
+          }
+        ]
+      }
+    ],
+    "stats": {
+      "candidates": 1,
+      "requirements": 5,
+      "MET": 1,
+      "PARTIALLY_MET": 1,
+      "UNMET": 0,
+      "UNKNOWN": 3,
+      "evidences": 2,
+      "verified_evidences": 2
+    },
+    "notes": ["自动精判完成，等待人工审批（finalize 之前不落报告表）。"]
+  },
+  "recall_summary": {
+    "candidates": 1,
+    "chunks": 2,
+    "jobs_total": 2,
+    "degraded": false
+  },
+  "events": ["recall", "evaluate", "aggregate_draft"]
+}

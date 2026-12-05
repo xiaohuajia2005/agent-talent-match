@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-talent-match.local/session.schema.json",
+  "title": "MatchSession",
+  "description": "P3 会话视图：GET /match/sessions/{thread_id} 的响应体。包含会话状态、重试计数、草稿报告（draft）。草稿只是草稿，正式 MatchReport 的评分与落库属 P4。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "thread_id",
+    "job_id",
+    "status",
+    "retry_count",
+    "max_retries",
+    "draft",
+    "events"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "thread_id": {
+      "type": "string",
+      "pattern": "^thread-[A-Za-z0-9_-]{4,64}$",
+      "description": "LangGraph thread_id，与 checkpoint 的 configurable.thread_id 一致。"
+    },
+    "job_id": {
+      "type": "string",
+      "pattern": "^job-[A-Za-z0-9_-]{1,48}$",
+      "description": "本次精判对应的岗位 ID（来自 P2 召回请求）。"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["AWAITING_REVIEW", "FINALIZED", "NEEDS_MANUAL_CHECK"],
+      "description": "AWAITING_REVIEW=图挂在 human_review 之前；FINALIZED=HR 已批准；NEEDS_MANUAL_CHECK=存在降级/重评上限终止，需人工复核。"
+    },
+    "next": {
+      "type": "array",
+      "items": { "type": "string" },
+      "maxItems": 4,
+      "description": "图中下一个待执行节点（调试用）。AWAITING_REVIEW 时为 [\"human_review\"]，终态为 []。"
+    },
+    "retry_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5,
+      "description": "已发生的重评次数。"
+    },
+    "max_retries": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5,
+      "description": "重评次数上限（MATCH_MAX_RETRIES，默认 2）。"
+    },
+    "retry_exhausted": {
+      "type": "boolean",
+      "description": "是否因重评次数达上限而终止（此时 status 必为 NEEDS_MANUAL_CHECK）。"
+    },
+    "needs_manual_check": {
+      "type": "boolean",
+      "description": "是否存在降级候选人（evaluate 重试耗尽），需人工复核。"
+    },
+    "draft": { "$ref": "#/$defs/draft" },
+    "recall_summary": { "$ref": "#/$defs/recall_summary" },
+    "report_id": {
+      "type": "string",
+      "pattern": "^rep-[a-z0-9]{8,24}$",
+      "description": "P4：HR approve 后由报告表按 thread_id 反查回填；未批准或未落库时缺省。只读字段，不写回图状态。"
+    },
+    "events": {
+      "type": "array",
+      "items": { "type": "string" },
+      "maxItems": 64,
+      "description": "节点执行轨迹，形如 recall / evaluate / aggregate_draft / human_review:approve / finalize，用于观测与测试断言。"
+    }
+  },
+  "$defs": {
+    "recall_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidates", "chunks"],
+      "properties": {
+        "candidates": { "type": "integer", "minimum": 0 },
+        "chunks": { "type": "integer", "minimum": 0 },
+        "jobs_total": { "type": "integer", "minimum": 0 },
+        "degraded": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 200 }
+      },
+      "description": "本次精判实际消费的召回素材规模（截断后）。"
+    },
+    "draft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "thread_id", "job_id", "status", "candidates", "stats", "notes"],
+      "properties": {
+        "schema_version": { "const": "1.0" },
+        "thread_id": { "type": "string", "pattern": "^thread-[A-Za-z0-9_-]{4,64}$" },
+        "job_id": { "type": "string", "pattern": "^job-[A-Za-z0-9_-]{1,48}$" },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "FINALIZED", "NEEDS_MANUAL_CHECK"],
+          "description": "DRAFT=等人审；FINALIZED=HR 批准；NEEDS_MANUAL_CHECK=降级或重评上限终止。"
+        },
+        "generated_at": { "type": "string", "format": "date-time" },
+        "finalized_at": { "type": ["string", "null"], "format": "date-time" },
+        "candidates": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/draft_candidate" }
+        },
+        "stats": { "$ref": "#/$defs/stats" },
+        "notes": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "maxItems": 16
+        }
+      },
+      "description": "草稿报告。仅陈述逐条判定与证据，不含 P4 的可解释评分。"
+    },
+    "draft_candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "needs_manual_check", "requirement_verdicts", "summary", "verdict_counts"],
+      "properties": {
+        "candidate_id": {
+          "type": "string",
+          "pattern": "^cand-[A-Za-z0-9_-]{1,48}$"
+        },
+        "needs_manual_check": { "type": "boolean" },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "degraded_reason": { "type": ["string", "null"], "maxLength": 400 },
+        "attempts": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "verdict_counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["MET", "PARTIALLY_MET", "UNMET", "UNKNOWN"],
+          "properties": {
+            "MET": { "type": "integer", "minimum": 0 },
+            "PARTIALLY_MET": { "type": "integer", "minimum": 0 },
+            "UNMET": { "type": "integer", "minimum": 0 },
+            "UNKNOWN": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "requirement_verdicts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/verdict" }
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requirement_id", "verdict", "rationale", "evidences"],
+      "properties": {
+        "requirement_id": {
+          "type": "string",
+          "pattern": "^req-[A-Za-z0-9_-]{1,32}$"
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["MET", "PARTIALLY_MET", "UNMET", "UNKNOWN"]
+        },
+        "rationale": { "type": "string", "maxLength": 500 },
+        "evidences": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.agent-talent-match.local/evidence.schema.json"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["verdict"],
+            "properties": { "verdict": { "enum": ["MET", "PARTIALLY_MET"] } }
+          },
+          "then": {
+            "properties": {
+              "evidences": {
+                "type": "array",
+                "minItems": 1,
+                "contains": {
+                  "type": "object",
+                  "required": ["verified"],
+                  "properties": { "verified": { "const": true } }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "MET / PARTIALLY_MET 必须至少携带一条 verified=true 的证据（ADR-0002 §2.4、ADR-0005 §2.3）。"
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidates",
+        "requirements",
+        "MET",
+        "PARTIALLY_MET",
+        "UNMET",
+        "UNKNOWN",
+        "evidences",
+        "verified_evidences"
+      ],
+      "properties": {
+        "candidates": { "type": "integer", "minimum": 0 },
+        "requirements": { "type": "integer", "minimum": 0 },
+        "MET": { "type": "integer", "minimum": 0 },
+        "PARTIALLY_MET": { "type": "integer", "minimum": 0 },
+        "UNMET": { "type": "integer", "minimum": 0 },
+        "UNKNOWN": { "type": "integer", "minimum": 0 },
+        "evidences": { "type": "integer", "minimum": 0 },
+        "verified_evidences": { "type": "integer", "minimum": 0 }
+      },
+      "description": "可由 candidates[] 逐项复算（validate_contracts.py [8/8] 段校验）。"
+    }
+  }
+}

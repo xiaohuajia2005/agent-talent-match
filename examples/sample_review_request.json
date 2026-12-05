@@ -1,0 +1,5 @@
+{
+  "schema_version": "1.0",
+  "decision": "re_evaluate",
+  "feedback": "req-001 只给了技术栈证据，请复核 2019-2023 的工作经历段落，确认是否满足 3 年以上 Python 后端经验。"
+}

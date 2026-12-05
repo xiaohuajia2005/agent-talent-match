@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-talent-match.local/review_request.schema.json",
+  "title": "MatchReviewRequest",
+  "description": "P3 人工门控请求体：POST /match/review/{thread_id}。approve 直接定稿；re_evaluate 必须带 feedback（回灌 evaluate 的提示词）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "decision"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "decision": {
+      "type": "string",
+      "enum": ["approve", "re_evaluate"],
+      "description": "approve=人工批准，走 finalize；re_evaluate=带反馈重评，回到 evaluate。"
+    },
+    "feedback": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "重评意见；decision=re_evaluate 时必填，会拼进 evaluate 的提示词。"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["decision"],
+        "properties": { "decision": { "const": "re_evaluate" } }
+      },
+      "then": {
+        "required": ["feedback"],
+        "properties": { "feedback": { "type": "string", "minLength": 1 } }
+      }
+    }
+  ]
+}
