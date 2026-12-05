@@ -1,8 +1,8 @@
 # 项目进度（Progress）
 
 > 更新时间：2026-12-05
-> 当前阶段：**P4 已验收；P4.5 真实链路验证准备中**
-> 状态：**P1~P4 已分批提交 git（`59f0003`/`f65f9cb`/`33817a0`/`ef2217b`）；真实链路等待 LLM/Embedding 端点**
+> 当前阶段：**P4.5 真实链路已跑通；P5 待启动**
+> 状态：**P1~P4 + P4.5 均已在真实 Ollama/Qdrant/DeepSeek 上实跑；240 passed / 4 skipped**
 
 ## 阶段看板
 
@@ -13,7 +13,7 @@
 | P2 召回与 JD 解析 | ✅ 已验收（2026-12-05） | 116 passed / 2 skipped；`/match/recall`、`/jobs/parse` |
 | P3 精判与人工门控 | ✅ 已验收（2026-12-05） | 最终 **177 passed / 2 skipped**；含验收补丁「精判漏判闸门」 |
 | P4 报告与评测 | ✅ 已验收（2026-12-05） | **229 passed / 4 skipped**（集成 231/2）；git `ef2217b` |
-| P4.5 真实链路验证 | 🟡 准备完成，待端点 | Qdrant 独立进程 + 样例数据 + runbook + ADR-0007；等 `.env` 填 Key 后跑 write→recall→HITL→report→live eval |
+| P4.5 真实链路验证 | ✅ 已实跑（2026-12-05） | Ollama 0.3.6 + bge-m3（1024 维）+ Qdrant 1.20.3 exe + DeepSeek `deepseek-flash`；write→recall→HITL→report→live eval 全通 |
 | P5 前端与批量运营 | ⚪ 未开始 | 依赖 P4.5 真实链路结论 |
 
 ## P4 产物清单
@@ -112,3 +112,43 @@
 3. 产出 live 评测 + `live_metrics.py` 指标，写 Mock vs 真实对比小结；
 4. 补跑 `RUN_QDRANT_INTEGRATION=1`，关闭"Qdrant 集成从未实跑"这条遗留；
 5. P5 设计输入：前端（候选人列表 / 报告详情 / 审批操作）、批量异步评分、报告导出。
+
+## P4.5 真实链路实跑结果（2026-12-05）
+
+环境：Windows 本地，Qdrant `v1.20.3` 独立 exe（`127.0.0.1:6333`，无 Docker）；Embedding 走本机 **Ollama 0.3.6 + `bge-m3`**（`/v1/embeddings`，1024 维，Cosine）；LLM 走 `LLM_BASE_URL=https://api.deepseek.com` 的 `deepseek-flash`（后端名 `llm-env`）；`MOCK_LLM=false`、`MOCK_EMBEDDING=false`、`RUN_EVALUATION=0`（评测时临时置 1）。
+
+| 步骤 | 结果 |
+| --- | --- |
+| `init_qdrant.py` | ✅ 3 集合 + payload 索引就绪；`healthz` 回 `mock_llm=false / mock_embedding=false` |
+| `/jobs/ingest`（真实 LLM 解析 + 真实 embedding） | ✅ `jobs_v1 points=1`、`chunks_v1 +1`；4 条要求、`hard_filters` 城市 杭州/上海/合肥、`min_years=3`、`must_have_skills=[Python]` |
+| `/resumes/ingest` × 3（中文简历 PDF） | ✅ `candidates_v1 points=3`、`chunks_v1 points=4`；文本 444/271/275 字符 |
+| `/match/recall`（k=10） | ✅ 召回 **2/3**，北京的 7 年 Java 候选人被硬过滤正确剔除；rank1 `rrf=0.0656 vectors_matched=4`，四路相似度 skill 0.639 / capability 0.389 / responsibility 0.671 / summary 0.834 |
+| `/match/analyze`（真实精判） | ✅ `thread-fc86281da127` → `AWAITING_REVIEW`；5 条要求 × 2 候选 = 10 条判定，MET 6 / PARTIALLY_MET 3 / UNKNOWN 1 / UNMET 0，**证据 13 条全部 `verified=true`（`exact-match-v1`，偏移与原文逐字对齐）** |
+| `/match/review` approve | ✅ `FINALIZED`；`report_id=rep-ace45d165ee4`（`approval_status=APPROVED`，sqlite `match_reports` 落库）；`GET /match/reports?job_id=` 列表可见 1 条 |
+| 报告打分（`weighted_average_v1`） | ✅ `cand-5cfeab0456` 100.0 `STRONG_MATCH`；`cand-81c2ce4f93` 58.83 `WEAK_MATCH`；`average_score=79.41`、`best=100.0` |
+| `RUN_EVALUATION=1 run_evaluation.py --dataset eval/golden_set.live.json --live --k 10` | ✅ `Recall@10=1.0000`、`Precision@10=0.5000`、`F1=0.6667`（TP=1 FP=1 FN=0），报告归档 `eval/reports/eval_20261205T085245Z.json` |
+| `live_metrics.py` | ✅ `avg=79.41 / min=58.83 / max=100.0`；档位 MATCH 1 / PARTIAL 1 / LOW 0；**精判降级率(UNKNOWN)=0.10**、缺证据条目 0.0、**证据命中率=1.0**、人工复核比例 0.0；归档 `eval/reports/live_metrics_20261205T085251Z.json` |
+
+### 真实 LLM 暴露并修复的 3 处缺陷
+
+| # | 现象 | 修法 | 归属 |
+| --- | --- | --- | --- |
+| 1 | 真实 LLM 把 `claims[].evidences` 写成**字符串数组**（如 `["个人简介：3 年后端开发经验"]`），三份简历全被契约 422 拦下 | `parser.py` 新增 `_sanitize_claims`：丢弃非对象 evidence（不做臆造转换），MET/PARTIALLY_MET 无证据时按 ADR-0002 降级 UNKNOWN 并留 note；prompt 增第 7 条「本阶段 evidences 一律 `[]`」 | P1 解析域硬化，契约未改 |
+| 2 | `run_evaluation.py --live` 调 `build_params` 少传 `job_text`，直接 `TypeError` | 补 `job_text=None`（golden set 只给结构化 `job`） | P4 脚本缺陷 |
+| 3 | `tests/test_llm_client.py` 3 例在 `.env` 填了 `LLM_*` 后失败（`Settings` 读到环境值多出 `llm-env` 后端） | 3 处显式传 `llm_base_url="" / llm_api_key=""`，测试不再依赖环境 | 测试隔离 |
+
+新增 `tests/test_resume_parser.py`（4 例）：字符串证据丢弃 + 降级、对象证据保留、UNMET 不改状态、claims 全非法回落 `claim-none`。
+
+校验：`pytest` ✅ **240 passed / 4 skipped / 0 failed**（244 total）；`validate_contracts.py` ✅ **ERROR 0 / WARN 0**；`RUN_QDRANT_INTEGRATION=1 pytest -k qdrant` ✅ **11 passed**。
+
+### Mock vs 真实
+
+| 维度 | Mock（P4 联调） | 真实（本轮） |
+| --- | --- | --- |
+| Embedding | 哈希伪向量 | bge-m3 1024 维，语义近邻可解释（同岗位 requested 技能面相似度 0.64–0.83） |
+| 精判判定 | 固定全 UNKNOWN，0 分 `INSUFFICIENT_EVIDENCE` | MET 6 / PARTIALLY 3 / UNKNOWN 1，分数 100.0 / 58.83 |
+| 证据 | 无 | 13 条全部回查通过（命中率 1.0） |
+| 候选产出 | 3 份简历全进召回 | 硬过滤剔除北京候选人，只回 2 个 |
+| 报告 | `rep-d523062b24da`（0 分占位） | `rep-ace45d165ee4`（APPROVED，可解释的差异分） |
+| 单次耗时 | 秒级 | ingest 3 份简历约 2–3 分钟（Ollama CPU 推理 + DeepSeek 推理型输出） |
+

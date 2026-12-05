@@ -1,4 +1,4 @@
-# 任务池（Backlog）
+﻿# 任务池（Backlog）
 
 > 优先级：P0 = 阻塞当前阶段；P1 = 下阶段必做；P2 = 有价值可延后。
 > 编号规则：`<阶段>-<序号>`，完成后在 `progress.md` 记录，不删除条目。
@@ -69,7 +69,7 @@
 | P4-03 | embedding 缓存与批量写入优化 | P2 | 待办 | P1-04 |
 | P4-04 | 契约版本迁移方案（`*_v1` → `*_v2` 双写） | P2 | 待办 | P1-04 |
 | P4-05 | CI：lint + pytest + 契约校验 + Qdrant 集成测试 | P1 | 待办 | 按总控要求留到 P5 |
-| P4-06 | 真实数据评测：≥100 条黄金集 + `--live` 跑一轮并归档 JSON | P1 | 🟡 准备完成，待端点 | 需要真实 Qdrant / embedding |
+| P4-06 | 真实数据评测：≥100 条黄金集 + `--live` 跑一轮并归档 JSON | P1 | 🟡 已跑通 1 条真实 query，黄金集规模仍待扩到 ≥100 | eval/golden_set.live.json；扩集依赖更多真实简历与 JD |
 | P4-07 | 报告列表独立响应 schema（`report_list.schema.json`） | P3 | 待办 | 前端若强依赖包装结构再补 |
 | P4-08 | 报告作废 / 撤回流程（当前只读且幂等覆盖） | P3 | 待办 | 需要业务确认审批留痕策略 |
 
@@ -81,13 +81,14 @@
 | P4.5-02 | 统一 `LLM_BASE_URL/API_KEY/MODEL` 覆盖，避免三套后端重复配置 | P1 | ✅ 已完成 | `build_backends` 插入 `llm-env`；2 例单测 |
 | P4.5-03 | 样例数据（1 job + 强/中/弱 3 份简历）与入库驱动 | P1 | ✅ 已完成 | `scripts/make_live_samples.py`、`scripts/live_ingest.py` |
 | P4.5-04 | 报告指标汇总（UNKNOWN 占比 / 证据命中率 / 分数分布） | P1 | ✅ 已完成 | `app/evaluation/report_metrics.py` + `scripts/live_metrics.py`；4 例单测 |
-| P4.5-05 | 端到端实跑：写入 → 召回 → 精判 HITL → approve 落库 → live 评测 | P1 | ⚪ 待跑 | 需 `.env` 填真实 LLM / Embedding 端点 |
-| P4.5-06 | Mock vs 真实链路指标对比小结 | P1 | ⚪ 待跑 | P4.5-05 |
-| P4.5-07 | 补跑 `RUN_QDRANT_INTEGRATION=1`，关闭 Qdrant 集成遗留 | P2 | ⚪ 待跑 | P4.5-01 |
-| P4.5-08 | 中文简历样本（现 pdf_factory 只支持 latin-1 文本层） | P3 | 待办 | 换生成方案或接真实 PDF |
+| P4.5-05 | 端到端实跑：写入 → 召回 → 精判 HITL → approve 落库 → live 评测 | P1 | ✅ 已完成（2026-12-05） | `rep-ace45d165ee4`、`eval/reports/eval_20261205T085245Z.json` |ep-ace45d165ee4、eval/reports/eval_20261205T085245Z.json |
+| P4.5-06 | Mock vs 真实链路指标对比小结 | P1 | ✅ 已完成 | docs/progress.md §P4.5 实跑结果 |
+| P4.5-07 | 补跑 `RUN_QDRANT_INTEGRATION=1`，关闭 Qdrant 集成遗留 | P2 | ✅ 已完成（11 passed） | P4.5-01 |
+| P4.5-08 | 中文简历样本（现 pdf_factory 只支持 latin-1 文本层） | P3 | ✅ 已完成 | scripts/make_cn_resumes.ps1（Word COM 导出，UTF-8 BOM 脚本） |
 
 ## 明确不做（Out of Scope）
 
 - 扫描件 OCR（P0-P2 不支持，避免过早引入视觉模型）；
 - 候选人自动排序后的"一键拒信"，需人工确认；
 - 任何形式的年龄、性别、婚育、籍贯等敏感属性推断与打分。
+

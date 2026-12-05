@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "description": "P5 真实链路黄金集：job 直接取自 samples/live/job-backend-0001.json，expected_candidates 为人工标注（strong 为唯一正例，medium 属边界样本不计正例），predicted_candidates 由 --live 真实召回填充。",
+  "k": 10,
+  "records": [
+    {
+      "query_id": "q-live-001",
+      "job_id": "job-live-0001",
+      "note": "杭州 6 年后端（strong）为正例；上海 3 年（medium）虽过硬过滤但技能面偏 Java/业务系统，不计正例",
+      "job": {
+        "schema_version": "1.0",
+        "job_id": "job-live-0001",
+        "basic": {
+          "title": "高级后端工程师（AI 应用方向）",
+          "company": "杭州知衡数据科技有限公司",
+          "city": "杭州",
+          "seniority": "SENIOR",
+          "employment_type": "FULL_TIME",
+          "salary_range": {
+            "min": 25,
+            "max": 40,
+            "currency": "CNY",
+            "period": "MONTH"
+          }
+        },
+        "requirements": [
+          {
+            "requirement_id": "req-001",
+            "text": "3 年以上 Python 后端开发经验，能独立负责服务端模块设计。",
+            "category": "EXPERIENCE",
+            "type": "MUST_HAVE",
+            "min_years": 3,
+            "weight": 0.35
+          },
+          {
+            "requirement_id": "req-002",
+            "text": "熟悉向量数据库（Qdrant / Milvus 等），理解多路召回与融合策略。",
+            "category": "SKILL",
+            "type": "MUST_HAVE",
+            "min_years": 1,
+            "weight": 0.25
+          },
+          {
+            "requirement_id": "req-003",
+            "text": "有 LLM 应用开发经验，熟悉 LangGraph 等编排框架者优先。",
+            "category": "SKILL",
+            "type": "NICE_TO_HAVE",
+            "weight": 0.15
+          },
+          {
+            "requirement_id": "req-004",
+            "text": "本科及以上学历，计算机相关专业。",
+            "category": "EDUCATION",
+            "type": "MUST_HAVE",
+            "weight": 0.15
+          },
+          {
+            "requirement_id": "req-005",
+            "text": "具备良好的跨团队沟通能力与文档沉淀习惯。",
+            "category": "OTHER",
+            "type": "NICE_TO_HAVE",
+            "weight": 0.1
+          }
+        ],
+        "responsibilities": [
+          "负责简历解析与匹配服务的设计、开发与性能优化",
+          "维护多路命名向量的召回链路，保证召回率与延迟指标",
+          "对接 LLM 结构化输出与证据链校验，控制报告幻觉率",
+          "参与向量检索与 Agent 编排的技术方案评审"
+        ],
+        "hard_filters": {
+          "cities": [
+            "杭州",
+            "上海",
+            "合肥"
+          ],
+          "min_years": 3,
+          "degrees": [
+            "BACHELOR",
+            "MASTER",
+            "DOCTOR"
+          ],
+          "must_have_skills": [
+            "Python"
+          ],
+          "pushdown_targets": {
+            "cities": "payload.basic.city",
+            "min_years": "payload.basic.years_experience",
+            "degrees": "payload.education_degrees",
+            "must_have_skills": "payload.skill_names"
+          }
+        },
+        "claims": [],
+        "meta": {
+          "source": "samples/live/job-backend-0001.json",
+          "parser_version": "samples-1.0",
+          "parsed_at": "2026-12-05T06:00:00+00:00",
+          "language": "zh"
+        }
+      },
+      "expected_candidates": [
+        "cand-5cfeab0456"
+      ]
+    }
+  ]
+}
