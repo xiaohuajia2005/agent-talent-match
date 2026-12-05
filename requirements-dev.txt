@@ -1,0 +1,6 @@
+# P1 开发/测试依赖（CI 在 P5 接入）
+# 安装：.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+-r requirements.txt
+
+pytest>=8.0,<10.0
+httpx>=0.27,<1.0

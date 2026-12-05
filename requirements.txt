@@ -1,0 +1,18 @@
+# P1 运行时依赖（不含测试依赖，测试见 requirements-dev.txt）
+# 安装：.venv\Scripts\python.exe -m pip install -r requirements.txt -i https://pypi.org/simple
+
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+python-multipart>=0.0.9
+pypdf>=5.0,<8.0
+qdrant-client>=1.12,<2.0
+openai>=1.40,<4.0
+pydantic>=2.9,<3.0
+pydantic-settings>=2.4,<3.0
+jsonschema>=4.23,<5.0
+python-dotenv>=1.0,<2.0
+
+# P3：LangGraph 有状态精判与人工门控（ADR-0005）
+# langgraph-checkpoint-sqlite 提供 SqliteSaver（data/checkpoints.sqlite）
+langgraph>=1.0,<2.0
+langgraph-checkpoint-sqlite>=3.0,<4.0

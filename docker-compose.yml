@@ -1,0 +1,29 @@
+# P1 只编排向量库；应用进程本地跑（uvicorn），不入容器。
+# 用法：
+#   docker compose up -d        # 启动 qdrant
+#   docker compose down         # 停止（保留数据卷）
+#   docker compose down -v      # 停止并删除数据（慎用）
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    container_name: atm-qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"   # REST / HTTP
+      - "6334:6334"   # gRPC
+    volumes:
+      - qdrant_data:/qdrant/storage
+    environment:
+      # P1 本地开发不启用鉴权；如需开启，取消注释并在 .env 中填 QDRANT_API_KEY
+      # QDRANT__SERVICE__API_KEY: "${QDRANT_API_KEY:-}"
+      QDRANT__LOG_LEVEL: INFO
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  qdrant_data:
+    name: atm_qdrant_data
