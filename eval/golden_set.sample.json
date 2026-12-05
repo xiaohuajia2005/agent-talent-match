@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.0",
+  "description": "P4 样例黄金集：演示 Recall@k / Precision@k / F1 的算法与输出格式，同时给出 live 模式所需的 job 对象骨架。predicted_candidates 是历史召回快照（offline 直接复算），expected_candidates 是人工标注；真实评测请另建 eval/golden_set.json 并扩充到 ≥100 条。",
+  "k": 10,
+  "records": [
+    {
+      "query_id": "q-001",
+      "job_id": "job-gold0001",
+      "note": "两条标注全中，多召一个噪声候选：R=1.0，P=0.6667",
+      "job": {
+        "schema_version": "1.0",
+        "job_id": "job-gold0001",
+        "basic": { "title": "后端工程师", "company": "样例科技 A", "city": "合肥", "seniority": "MID" },
+        "requirements": [
+          {
+            "requirement_id": "req-001",
+            "text": "3 年以上 Python 后端开发经验",
+            "category": "EXPERIENCE",
+            "type": "MUST_HAVE",
+            "weight": 0.6
+          },
+          {
+            "requirement_id": "req-002",
+            "text": "有向量检索相关经验",
+            "category": "SKILL",
+            "type": "NICE_TO_HAVE",
+            "weight": 0.4
+          }
+        ],
+        "hard_filters": { "cities": ["合肥"], "min_years": 3 }
+      },
+      "expected_candidates": ["cand-0001", "cand-0002"],
+      "predicted_candidates": ["cand-0001", "cand-0009", "cand-0002"]
+    },
+    {
+      "query_id": "q-002",
+      "job_id": "job-gold0002",
+      "note": "漏召一条：R=0.5，P=0.5，F1=0.5",
+      "job": {
+        "schema_version": "1.0",
+        "job_id": "job-gold0002",
+        "basic": { "title": "数据工程师", "company": "样例科技 B", "city": "上海", "seniority": "SENIOR" },
+        "requirements": [
+          {
+            "requirement_id": "req-001",
+            "text": "熟悉 Spark / Flink 之一",
+            "category": "SKILL",
+            "type": "MUST_HAVE",
+            "weight": 1.0
+          }
+        ],
+        "hard_filters": { "cities": ["上海"], "min_years": 5 }
+      },
+      "expected_candidates": ["cand-0003", "cand-0004"],
+      "predicted_candidates": ["cand-0003", "cand-0008"]
+    },
+    {
+      "query_id": "q-003",
+      "job_id": "job-gold0003",
+      "note": "召回全空：R=P=F1=0（分母保护）",
+      "job": {
+        "schema_version": "1.0",
+        "job_id": "job-gold0003",
+        "basic": { "title": "算法工程师", "company": "样例科技 C", "city": "北京", "seniority": "MID" },
+        "requirements": [
+          {
+            "requirement_id": "req-001",
+            "text": "有推荐系统召回/排序经验",
+            "category": "SKILL",
+            "type": "MUST_HAVE",
+            "weight": 1.0
+          }
+        ],
+        "hard_filters": { "cities": ["北京"], "min_years": 2 }
+      },
+      "expected_candidates": ["cand-0005"],
+      "predicted_candidates": []
+    },
+    {
+      "query_id": "q-004",
+      "job_id": "job-gold0004",
+      "note": "命中的候选排在 k 之外：k=3 时 R=0，用于验证截断位置",
+      "job": {
+        "schema_version": "1.0",
+        "job_id": "job-gold0004",
+        "basic": { "title": "前端工程师", "company": "样例科技 D", "city": "杭州", "seniority": "JUNIOR" },
+        "requirements": [
+          {
+            "requirement_id": "req-001",
+            "text": "熟悉 React 与 TypeScript",
+            "category": "SKILL",
+            "type": "MUST_HAVE",
+            "weight": 1.0
+          }
+        ],
+        "hard_filters": { "cities": ["杭州"], "min_years": 1 }
+      },
+      "expected_candidates": ["cand-0006"],
+      "predicted_candidates": ["cand-0010", "cand-0011", "cand-0012", "cand-0006"]
+    }
+  ]
+}

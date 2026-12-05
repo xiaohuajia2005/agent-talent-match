@@ -1,0 +1,136 @@
+"""集中配置：全部来自环境变量 / .env，代码中不出现任何硬编码密钥。"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # ---------- 应用 ----------
+    app_env: str = "dev"
+    app_name: str = "agent-talent-match"
+    log_level: str = "INFO"
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+
+    # ---------- 契约 ----------
+    contracts_dir: str = "docs/contracts"
+    examples_dir: str = "examples"
+
+    # ---------- LLM 降级链 ----------
+    llm_primary_model: str = "qwen3-flash"
+    llm_primary_base_url: str = ""
+    llm_primary_api_key: str = ""
+
+    llm_secondary_model: str = "seed-2.0-lite"
+    llm_secondary_base_url: str = ""
+    llm_secondary_api_key: str = ""
+
+    llm_tertiary_model: str = "deepseek-flash"
+    llm_tertiary_base_url: str = ""
+    llm_tertiary_api_key: str = ""
+
+    llm_temperature: float = 0.0
+    llm_timeout_seconds: float = 60.0
+    llm_max_retries: int = 1
+    mock_llm: bool = False
+
+    # ---------- Embedding ----------
+    embedding_model: str = "bge-m3"
+    embedding_dim: int = 1024
+    embedding_base_url: str = ""
+    embedding_api_key: str = ""
+    embedding_batch_size: int = 16
+    mock_embedding: bool = False
+
+    # ---------- Qdrant ----------
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_api_key: str = ""
+    qdrant_collection_candidates: str = "candidates_v1"
+    qdrant_collection_jobs: str = "jobs_v1"
+    qdrant_collection_chunks: str = "chunks_v1"
+    qdrant_timeout_seconds: float = 10.0
+    qdrant_hnsw_m: int = 16
+    qdrant_hnsw_ef_construct: int = 200
+
+    # ---------- 多路召回与 RRF（P2，ADR-0004）----------
+    recall_top_k_per_vector: int = Field(default=50, ge=1, le=200)
+    recall_limit: int = Field(default=20, ge=1, le=100)
+    recall_max_limit: int = Field(default=100, ge=1, le=100)
+    rrf_k: int = Field(default=60, ge=1, le=1000)
+    recall_include_chunks: bool = True
+    recall_chunks_per_candidate: int = Field(default=3, ge=0, le=10)
+    chunk_vector_name: str = "chunk_vec"
+
+    # ---------- 自由文本 JD 解析（P2）----------
+    jd_max_input_chars: int = Field(default=12000, ge=200)
+
+    # ---------- LangGraph 精判与人工门控（P3，ADR-0005）----------
+    # checkpoint 后端：sqlite=落盘 data/checkpoints.sqlite；memory=单测用
+    langgraph_checkpoint_backend: str = "sqlite"
+    langgraph_checkpoint_path: str = "data/checkpoints.sqlite"
+    langgraph_recursion_limit: int = Field(default=25, ge=5, le=100)
+    # 人工重评次数上限（不含首次精判）
+    match_max_retries: int = Field(default=2, ge=0, le=5)
+    # 单次会话最多精判几个候选人，防止 token 失控
+    match_eval_top_n: int = Field(default=3, ge=1, le=10)
+    # evaluate 节点内部重试次数（含首次）
+    match_eval_max_attempts: int = Field(default=2, ge=1, le=5)
+    # 单个候选人 UNKNOWN 判定占比超过该阈值即标记需人工复核（防止 LLM 漏判被静默放行）
+    match_eval_unknown_ratio_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    # LangSmith 为可选观测开关，默认关闭（没有 key 也能跑）
+    langsmith_tracing: bool = False
+    langsmith_project: str = "agent-talent-match"
+
+    # ---------- MatchReport 业务库与查询（P4，ADR-0006）----------
+    # 业务库（报告表）路径；REPORT_DB_PATH 留空则回落到 SQLITE_PATH
+    sqlite_path: str = "data/app.sqlite"
+    report_db_path: str = ""
+    # 列表接口默认条数 / 硬上限（防止一次拉全库）
+    report_list_default_limit: int = Field(default=20, ge=1, le=100)
+    report_list_max_limit: int = Field(default=100, ge=1, le=500)
+
+    # ---------- 召回-精判评测（P4）----------
+    # RUN_EVALUATION=1 才允许跑真实召回/真实 LLM 的 heavy 评测，默认只做离线指标演示
+    run_evaluation: bool = False
+    evaluation_dataset_path: str = "eval/golden_set.sample.json"
+    evaluation_report_dir: str = "eval/reports"
+    evaluation_k: int = Field(default=10, ge=1, le=100)
+
+    # ---------- 简历解析 ----------
+    min_extracted_chars: int = Field(default=50, ge=1)
+    chunk_max_tokens: int = Field(default=512, ge=64)
+    chunk_max_chars: int = Field(default=500, ge=64)
+    chunk_overlap_chars: int = Field(default=50, ge=0)
+    chunker_version: str = "chunker-0.1.0"
+
+    max_upload_mb: int = 20
+    upload_dir: str = "uploads"
+    allowed_upload_suffix: str = ".pdf"
+
+    # ---------- 便利属性 ----------
+    @property
+    def allowed_suffixes(self) -> tuple[str, ...]:
+        return tuple(
+            s.strip().lower() for s in self.allowed_upload_suffix.split(",") if s.strip()
+        )
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """进程内单例；测试中修改环境变量后需调用 get_settings.cache_clear()。"""
+    return Settings()

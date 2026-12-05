@@ -1,0 +1,75 @@
+"""统一业务异常与稳定错误码（契约见 ADR-0003 §2.7）。"""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any
+
+
+class ErrorCode(str, Enum):
+    # 文件与解析
+    UNSUPPORTED_FILE_TYPE = "UNSUPPORTED_FILE_TYPE"
+    FILE_TOO_LARGE = "FILE_TOO_LARGE"
+    PDF_PARSE_FAILED = "PDF_PARSE_FAILED"
+    PDF_EMPTY = "PDF_EMPTY"
+    PDF_SCANNED = "PDF_SCANNED"
+    CONTRACT_VALIDATION_FAILED = "CONTRACT_VALIDATION_FAILED"
+
+    # LLM
+    LLM_NOT_CONFIGURED = "LLM_NOT_CONFIGURED"
+    LLM_ALL_BACKENDS_FAILED = "LLM_ALL_BACKENDS_FAILED"
+    LLM_OUTPUT_INVALID = "LLM_OUTPUT_INVALID"
+
+    # Embedding
+    EMBEDDING_FAILED = "EMBEDDING_FAILED"
+    EMBEDDING_DIM_MISMATCH = "EMBEDDING_DIM_MISMATCH"
+
+    # 向量库
+    QDRANT_UNAVAILABLE = "QDRANT_UNAVAILABLE"
+
+    # 证据
+    EVIDENCE_VERIFY_FAILED = "EVIDENCE_VERIFY_FAILED"
+
+    # Agent / 人工门控（P3，ADR-0005 §2.7）
+    SESSION_NOT_FOUND = "SESSION_NOT_FOUND"
+    SESSION_NOT_PAUSED = "SESSION_NOT_PAUSED"
+    AGENT_INPUT_INVALID = "AGENT_INPUT_INVALID"
+    AGENT_RUN_FAILED = "AGENT_RUN_FAILED"
+
+    # MatchReport 持久化与查询（P4，ADR-0006 §5）
+    REPORT_NOT_FOUND = "REPORT_NOT_FOUND"
+    REPORT_BUILD_FAILED = "REPORT_BUILD_FAILED"
+
+    # 通用
+    BAD_REQUEST = "BAD_REQUEST"
+    VALIDATION_ERROR = "VALIDATION_ERROR"
+    INTERNAL_ERROR = "INTERNAL_ERROR"
+
+
+class AppError(Exception):
+    """所有可预期失败都用它抛出；main.py 统一转成 JSON 错误体。"""
+
+    def __init__(
+        self,
+        code: ErrorCode,
+        message: str,
+        status_code: int = 400,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        self.details = details or {}
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "error": {
+                "code": self.code.value,
+                "message": self.message,
+                "details": self.details,
+            }
+        }
+
+    def __repr__(self) -> str:  # pragma: no cover - 仅调试用
+        return f"AppError(code={self.code.value}, status={self.status_code}, message={self.message!r})"

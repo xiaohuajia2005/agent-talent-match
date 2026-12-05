@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.agent-talent-match.local/report.schema.json",
+  "title": "MatchReport",
+  "description": "P4 正式匹配报告：只存人工 approve 后的结果。分数由 ADR-0006 的 weighted_average_v1 公式纯计算得出，points 之和必须等于 total_score（可逐条复算）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "report_id",
+    "job_id",
+    "thread_id",
+    "approval_status",
+    "created_at",
+    "approved_at",
+    "scoring",
+    "job_snapshot",
+    "candidates",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "report_id": {
+      "type": "string",
+      "pattern": "^rep-[a-z0-9]{8,24}$",
+      "description": "由 thread_id + job_id 派生的稳定 ID（同一会话幂等）。"
+    },
+    "job_id": { "type": "string", "pattern": "^job-[A-Za-z0-9_-]{1,48}$" },
+    "thread_id": { "type": "string", "pattern": "^thread-[A-Za-z0-9_-]{4,64}$" },
+    "approval_status": {
+      "const": "APPROVED",
+      "description": "只有人工 approve 的报告才入库；re_evaluate 与需人工复核的会话不生成正式报告。"
+    },
+    "created_at": { "type": "string", "format": "date-time" },
+    "approved_at": { "type": "string", "format": "date-time" },
+    "scoring": { "$ref": "#/$defs/scoring" },
+    "job_snapshot": { "$ref": "#/$defs/job_snapshot" },
+    "candidates": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/candidate" }
+    },
+    "summary": { "$ref": "#/$defs/summary" }
+  },
+  "$defs": {
+    "scoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["formula", "values", "denominator"],
+      "properties": {
+        "formula": { "const": "weighted_average_v1" },
+        "values": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["MET", "PARTIALLY_MET", "UNMET"],
+          "properties": {
+            "MET": { "const": 1.0 },
+            "PARTIALLY_MET": { "const": 0.5 },
+            "UNMET": {
+              "const": 0.0,
+              "description": "即 NOT_MET：明确不满足。"
+            }
+          }
+        },
+        "denominator": {
+          "const": "scored_requirements",
+          "description": "UNKNOWN 不参与分母（ADR-0006 §2.2）。"
+        }
+      }
+    },
+    "job_snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "company", "city"],
+      "properties": {
+        "title": { "type": ["string", "null"], "maxLength": 200 },
+        "company": { "type": ["string", "null"], "maxLength": 200 },
+        "city": { "type": ["string", "null"], "maxLength": 100 }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidate_id",
+        "rank",
+        "total_score",
+        "recommendation",
+        "weight_normalization",
+        "requirement_scores",
+        "stats",
+        "risk_flags",
+        "needs_manual_check",
+        "degraded"
+      ],
+      "properties": {
+        "candidate_id": { "type": "string", "pattern": "^cand-[A-Za-z0-9_-]{1,48}$" },
+        "rank": { "type": "integer", "minimum": 1 },
+        "total_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "= round(Σ requirement_scores[].points, 2)。"
+        },
+        "recommendation": {
+          "type": "string",
+          "enum": ["STRONG_MATCH", "MATCH", "WEAK_MATCH", "NO_MATCH", "INSUFFICIENT_EVIDENCE"]
+        },
+        "weight_normalization": {
+          "type": "string",
+          "enum": ["raw", "uniform_fallback"]
+        },
+        "requirement_scores": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/requirement_score" }
+        },
+        "stats": { "$ref": "#/$defs/stats" },
+        "risk_flags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(MUST_HAVE_UNMET|MUST_HAVE_UNKNOWN|EVIDENCE_MISSING):.+$"
+          },
+          "maxItems": 64
+        },
+        "needs_manual_check": { "type": "boolean" },
+        "degraded": {
+          "type": "boolean",
+          "description": "是否存在「结论要求证据、但证据未通过回查」而被迫降级的条目。"
+        }
+      }
+    },
+    "requirement_score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requirement_id",
+        "requirement_text",
+        "type",
+        "weight",
+        "verdict",
+        "value",
+        "weighted_score",
+        "points",
+        "evidences"
+      ],
+      "properties": {
+        "requirement_id": { "type": "string", "pattern": "^req-[A-Za-z0-9_-]{1,32}$" },
+        "requirement_text": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["MUST_HAVE", "NICE_TO_HAVE"] },
+        "weight": { "type": "number", "minimum": 0, "maximum": 1 },
+        "verdict": {
+          "type": "string",
+          "enum": ["MET", "PARTIALLY_MET", "UNMET", "UNKNOWN"]
+        },
+        "value": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "MET=1.0 / PARTIALLY_MET=0.5 / UNMET=0.0 / UNKNOWN=null。"
+        },
+        "weighted_score": {
+          "type": "number",
+          "minimum": 0,
+          "description": "= weight × value（UNKNOWN 记 0）。"
+        },
+        "points": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "该条对总分的贡献：round(100 × weight × value / Σscored_weight, 2)。"
+        },
+        "evidences": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.agent-talent-match.local/evidence.schema.json"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["verdict"],
+            "properties": { "verdict": { "enum": ["MET", "PARTIALLY_MET"] } }
+          },
+          "then": {
+            "properties": {
+              "evidences": {
+                "type": "array",
+                "minItems": 1,
+                "contains": {
+                  "type": "object",
+                  "required": ["verified"],
+                  "properties": { "verified": { "const": true } }
+                }
+              },
+              "value": { "type": "number", "minimum": 0.5 }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["verdict"],
+            "properties": { "verdict": { "const": "UNKNOWN" } }
+          },
+          "then": {
+            "properties": {
+              "value": { "type": "null" },
+              "points": { "const": 0.0 }
+            }
+          }
+        }
+      ]
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requirements",
+        "scored",
+        "unknown",
+        "degraded",
+        "coverage",
+        "evidences",
+        "verified_evidences"
+      ],
+      "properties": {
+        "requirements": { "type": "integer", "minimum": 0 },
+        "scored": { "type": "integer", "minimum": 0 },
+        "unknown": { "type": "integer", "minimum": 0 },
+        "degraded": { "type": "integer", "minimum": 0 },
+        "coverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "evidences": { "type": "integer", "minimum": 0 },
+        "verified_evidences": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidates",
+        "best_candidate_id",
+        "best_score",
+        "average_score",
+        "recommendation"
+      ],
+      "properties": {
+        "candidates": { "type": "integer", "minimum": 0 },
+        "best_candidate_id": { "type": ["string", "null"] },
+        "best_score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "average_score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "recommendation": {
+          "type": "string",
+          "enum": ["STRONG_MATCH", "MATCH", "WEAK_MATCH", "NO_MATCH", "INSUFFICIENT_EVIDENCE"]
+        }
+      }
+    }
+  }
+}

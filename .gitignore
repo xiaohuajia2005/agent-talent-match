@@ -39,6 +39,11 @@ data/*.db
 checkpoints.sqlite
 checkpoints.sqlite-*
 
+# ---------- 评测输出（P4：JSON 报告是运行产物，样例黄金集才入库）----------
+eval/reports/*.json
+eval/reports/*.md
+!eval/reports/.gitkeep
+
 # ---------- 环境变量与密钥 ----------
 .env
 *.env
