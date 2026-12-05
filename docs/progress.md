@@ -76,6 +76,21 @@
 
 校验：`python -m pytest` ✅ **235 passed / 4 skipped**；`python scripts/validate_contracts.py` ✅ **ERROR 0 / WARN 0**。
 
+联调（Mock 模式，独立集合 `*_mock_v1`，不污染真实集合）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| Qdrant v1.20.3 独立 exe 起在 6333 | ✅ `healthz check passed`；`init_qdrant.py` 建 3 集合 + payload 索引 |
+| `RUN_QDRANT_INTEGRATION=1 pytest -k qdrant` | ✅ **11 passed**（首次实跑，71s；集合用后清空） |
+| `/jobs/ingest` 结构化 job | ✅ `points_indexed=1`（首次 422：契约要求 `claims` / `meta.parser_version` / `meta.parsed_at`，已补样例） |
+| `/resumes/ingest` × 3 | ✅ `points_indexed=2` each、chunks 3/2/1，`text_chars` 1045/538/478 |
+| `/match/recall` | ✅ 3 候选、4 路 `vectors_matched`、片段引用命中原文 |
+| `/match/analyze` → approve → `/match/reports` | ✅ `rep-*` 入库、detail/list 均可用；`re_evaluate` 分支不产生报告 |
+| `live_metrics.py` | ✅ 输出 JSON（Mock 下全部 UNKNOWN → 0 分 INSUFFICIENT_EVIDENCE，属 MockLLM 固定输出，不代表真实质量） |
+
+联调修复 1 处 P4 缺陷：`get_session` 回填 `report_id` 不再要求 `status == FINALIZED`
+（approve 后会话为 `NEEDS_MANUAL_CHECK` 时报告已入库但视图拿不到 id）。
+
 ## 已知偏差 / 待确认
 
 | 项 | 说明 | 影响 |

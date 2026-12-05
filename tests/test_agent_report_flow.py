@@ -133,3 +133,22 @@ def test_report_db_is_separate_from_checkpoint(tmp_path: Path) -> None:
 
     assert Path(service.report_service.store.path) == tmp_path / "app.sqlite"
     assert service.settings.langgraph_checkpoint_backend == "memory"
+
+
+def test_session_exposes_report_id_even_when_not_finalized(tmp_path: Path) -> None:
+    """approve 后若会话定为 NEEDS_MANUAL_CHECK，报告同样应可被会话视图查到。"""
+
+    service = _service(tmp_path)
+    started = service.start(job_id="job-test0001", job=service.recall_service.job)
+
+    published = service.report_service.publish(
+        thread_id=started["thread_id"],
+        job_id="job-test0001",
+        job=service.recall_service.job,
+        draft=started["draft"],
+    )
+
+    view = service.get_session(started["thread_id"])
+
+    assert view["status"] == "AWAITING_REVIEW"  # 尚未走 approve，状态不是 FINALIZED
+    assert view["report_id"] == published["report_id"]

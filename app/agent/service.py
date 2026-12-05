@@ -203,8 +203,10 @@ class MatchAgentService:
             )
         next_nodes = list(snapshot.next or ())
         view = self._to_view(thread_id, values, next_nodes)
-        # P4：正式报告已落库时回填 report_id（只读注入，不写回 checkpoint）
-        if self._report_service is not None and view["status"] == "FINALIZED":
+        # P4：正式报告已落库时回填 report_id（只读注入，不写回 checkpoint）。
+        # 不按 status 过滤：approve 后若会话定为 NEEDS_MANUAL_CHECK（存在降级候选人），
+        # 报告同样已入库，此时也必须能查到 report_id，否则前端拿不到刚生成的报告。
+        if self._report_service is not None:
             report_id = self._report_service.report_id_for_thread(thread_id)
             if report_id:
                 view["report_id"] = report_id

@@ -93,7 +93,13 @@ JOB = {
             "must_have_skills": "payload.skill_names",
         },
     },
-    "meta": {"source": "samples/live/job-backend-0001.json", "language": "zh"},
+    "claims": [],
+    "meta": {
+        "source": "samples/live/job-backend-0001.json",
+        "parser_version": "samples-1.0",
+        "parsed_at": "2026-12-05T06:00:00+00:00",
+        "language": "zh",
+    },
 }
 
 STRONG = """Zhang Wei

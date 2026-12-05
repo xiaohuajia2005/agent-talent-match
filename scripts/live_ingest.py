@@ -85,9 +85,11 @@ def main() -> int:
         items = result.get("candidates") or []
         print(f"[OK] 召回 {len(items)} 个候选人（real embedding + Qdrant）")
         for item in items:
+            scores = item.get("vector_scores") or {}
             print(
                 f"  - rank={item.get('rank')} {item.get('candidate_id')} "
-                f"rrf={item.get('rrf_score')} hits={len(item.get('vector_hits') or [])}"
+                f"rrf={item.get('rrf_score')} vectors_matched={item.get('vectors_matched')} "
+                f"chunks={len(item.get('chunks') or [])} 各路相似度={scores}"
             )
         return 0
 

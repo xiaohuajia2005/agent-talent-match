@@ -95,31 +95,40 @@ python scripts\live_ingest.py --recall-job samples\live\job-backend-0001.json --
 
 ## 4. 真实精判 + HITL
 
+`/match/analyze/{job_id}` **必须带请求体**（图内不查库，岗位素材随请求给）：
+
 ```powershell
-# 触发 LangGraph 精判（真实 LLM），返回 thread_id 和 draft
-$r = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/match/analyze/job-live-0001"
-$r | ConvertTo-Json -Depth 6
+$job = Get-Content samples\live\job-backend-0001.json -Raw -Encoding utf8 | ConvertFrom-Json
+$body = @{ job = $job } | ConvertTo-Json -Depth 20
+$r = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/match/analyze/job-live-0001" `
+  -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
+$r.status          # AWAITING_REVIEW
 $tid = $r.thread_id
 
-# 查看会话（PAUSED 状态 + 每个候选人的 requirement_verdicts / evidence）
+# 会话视图：草稿 + 每个候选人的 requirement_verdicts / evidence
 Invoke-RestMethod "http://127.0.0.1:8080/match/sessions/$tid" | ConvertTo-Json -Depth 8
 ```
 
 ## 5. 人工审批 → 正式报告落库
 
+`/match/review` 的请求体是 `{"decision": "approve" | "re_evaluate", "feedback": "..."}`（**没有** `action` 字段）：
+
 ```powershell
-# 批准：finalize 之后写正式 MatchReport（失败会 500 REPORT_BUILD_FAILED，不静默）
-$body = @{ action = "approve"; reviewer = "qianzhou"; comment = "real-chain validation" } | ConvertTo-Json
-$res = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/match/review/$tid" -ContentType "application/json" -Body $body
-$res | ConvertTo-Json -Depth 6
-$rid = $res.report_id
+$rv = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/match/review/$tid" `
+  -ContentType "application/json" -Body '{"decision":"approve"}'
+$rv.status         # FINALIZED；若存在 UNKNOWN 降级候选人则为 NEEDS_MANUAL_CHECK（同样已落库）
+
+# report_id 从会话视图取（不写在 review 响应里）
+$s = Invoke-RestMethod "http://127.0.0.1:8080/match/sessions/$tid"
+$rid = $s.report_id
 
 Invoke-RestMethod "http://127.0.0.1:8080/match/reports/$rid" | ConvertTo-Json -Depth 8
 Invoke-RestMethod "http://127.0.0.1:8080/match/reports?job_id=job-live-0001" | ConvertTo-Json -Depth 6
 ```
 
-对照实验：另起一个会话走 `action=retry` 或 `action=reject`，确认**不会**产生正式报告
-（`/match/reports?job_id=...` 数量不增加）。
+对照实验：另起一个会话（`$body = @{ job = $job; thread_id = "<自定义 thread-xxxx>" }`）走
+`{"decision":"re_evaluate","feedback":"..."}`，确认**不会**产生正式报告
+（`/match/reports?job_id=...` 的 `count` 不增加；再查会话也没有 `report_id`）。
 
 ## 6. live 评测
 
@@ -134,7 +143,8 @@ Remove-Item Env:\RUN_EVALUATION
 
 > 说明：`--live` 会真的调用召回，所以黄金集里每条 record 必须带 `job` 对象；缺 `job` 的
 > record 会被记 `notes` 跳过。样例集 `eval/golden_set.sample.json` 的 `job` 是骨架，
-> 真实 live 评测前建议复制一份并替换成 `samples/live/job-backend-0001.json`。
+> 复制成新文件时记得补齐 `job.schema.json` 的必填项（`claims` 可为空数组，
+> `meta.parser_version` / `meta.parsed_at` 必填），否则会被契约校验挡成 422。
 
 ## 7. 汇总指标（Mock vs 真实）
 

@@ -39,7 +39,11 @@ P0–P4 的验收全部建立在 Mock LLM / Mock Embedding 之上（单测零网
 - 简历 PDF 正文用**英文**：`tests/utils/pdf_factory.py` 的文本层是 latin-1，中文会落成 `?`。
   这是取样工具的局限，不是解析链路的局限；
 - `.env` 里 `MOCK_LLM=false`、`MOCK_EMBEDDING=false` 即真实模式；评测的 heavy 开关仍是
-  `RUN_EVALUATION=1`，默认 0，pytest 永不触发真实检索。
+  `RUN_EVALUATION=1`，默认 0，pytest 永不触发真实检索；
+- 联调暴露的 P4 缺陷已一并修掉：`get_session` 回填 `report_id` 时不再要求
+  `status == FINALIZED`。approve 后若会话定为 `NEEDS_MANUAL_CHECK`（存在 UNKNOWN 降级候选人），
+  报告已经入库，会话视图却拿不到 `report_id`，前端会看不到刚生成的报告。改为"库里查到就回填"，
+  单测 `test_session_exposes_report_id_even_when_not_finalized` 守护。
 
 ### 4. 报告指标口径（`app/evaluation/report_metrics.py`）
 
