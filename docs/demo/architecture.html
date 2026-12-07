@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>agent-talent-match · 系统分层框架图</title>
+<style>
+  :root{
+    --ink:#111827; --muted:#6B7280; --line:#E5E7EB; --soft:#F9FAFB;
+    --blue:#2563EB; --bluebg:#EFF6FF; --green:#067647; --greenbg:#ECFDF3;
+    --amber:#B54708; --amberbg:#FFFAEB; --violet:#5B21B6; --violetbg:#F5F3FF;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 34px 26px;zoom:.84;font-family:"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;color:var(--ink);background:#fff}
+  .head{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:22px}
+  h1{font-size:22px;margin:0 0 6px;letter-spacing:-.01em}
+  .sub{font-size:12.5px;color:var(--muted)}
+  .tag{font-size:11.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+  .layer{display:grid;grid-template-columns:132px 1fr;gap:16px;align-items:stretch}
+  .label{padding-top:14px}
+  .label .n{font-size:11px;letter-spacing:.12em;color:#98A2B3;font-weight:600}
+  .label .t{font-size:14px;font-weight:600;margin-top:3px}
+  .label .d{font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.5}
+  .band{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#fff}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .box{flex:1 1 0;min-width:150px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--soft)}
+  .box .bt{font-size:12.5px;font-weight:600}
+  .box .bd{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.5}
+  .box.hi{background:var(--bluebg);border-color:#B2DDFF}
+  .box.ok{background:var(--greenbg);border-color:#ABEFC6}
+  .box.warn{background:var(--amberbg);border-color:#FEDF89}
+  .box.vio{background:var(--violetbg);border-color:#DDD6FE}
+  .arrow{display:grid;grid-template-columns:132px 1fr;gap:16px;margin:6px 0}
+  .arrow .gap{}
+  .arrow .chev{color:#C4C9D4;font-size:13px;letter-spacing:.3em;padding-left:14px}
+  .legend{display:flex;gap:18px;font-size:11.5px;color:var(--muted);margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>AI 人才匹配 Agent · 系统分层框架</h1>
+      <div class="sub">FastAPI · Qdrant 多路向量召回 · RRF 融合 · LangGraph 有状态 HITL · 可解释加权报告</div>
+    </div>
+    <div class="tag">agent-talent-match · 分层架构</div>
+  </div>
+
+  <div class="layer">
+    <div class="label"><div class="n">L1 · 入口</div><div class="t">演示前端</div><div class="d">Streamlit 六页<br>只读调用 HTTP 接口</div></div>
+    <div class="band">
+      <div class="row">
+        <div class="box hi"><div class="bt">首页 · 链路自检</div><div class="bd">四服务连通性 + Embedding/LLM 自检</div></div>
+        <div class="box hi"><div class="bt">简历上传</div><div class="bd">解析 → 入库（candidates_v1 / chunks_v1）</div></div>
+        <div class="box hi"><div class="bt">JD 录入 &amp; 人才库</div><div class="bd">JD 结构化 + 只读 scroll 的人才库概览</div></div>
+        <div class="box hi"><div class="bt">候选结果</div><div class="bd">分数 / 标签 / 证据引用 / 缺口</div></div>
+        <div class="box hi"><div class="bt">审批 &amp; 报告</div><div class="bd">Approve · 打回重评 · 留痕</div></div>
+        <div class="box hi"><div class="bt">评测面板</div><div class="bd">Recall / Precision / F1 + 精判快照</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow"><div class="gap"></div><div class="chev">▼ ▼ ▼</div></div>
+
+  <div class="layer">
+    <div class="label"><div class="n">L2 · 接入</div><div class="t">FastAPI 业务接口</div><div class="d">契约先行<br>JSON Schema 校验</div></div>
+    <div class="band">
+      <div class="row">
+        <div class="box"><div class="bt">GET /healthz</div><div class="bd">版本 + 集合 + mock 开关</div></div>
+        <div class="box"><div class="bt">POST /resumes/parse · /resumes/ingest</div><div class="bd">PDF → 结构化候选人 → 4 路向量入库</div></div>
+        <div class="box"><div class="bt">POST /jobs/parse · /jobs/ingest</div><div class="bd">JD 原文 → requirements + 硬过滤下推目标</div></div>
+        <div class="box"><div class="bt">POST /match/recall</div><div class="bd">多路检索 + RRF 融合 + 硬过滤</div></div>
+        <div class="box"><div class="bt">POST /evidence/verify</div><div class="bd">引用偏移回查（exact-match-v1）</div></div>
+        <div class="box"><div class="bt">/match/analyze · sessions · review · reports</div><div class="bd">精判编排 · 会话读取 · 审批 · 报告落库</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow"><div class="gap"></div><div class="chev">▼ ▼ ▼</div></div>
+
+  <div class="layer">
+    <div class="label"><div class="n">L3 · 编排</div><div class="t">LangGraph 状态机</div><div class="d">有状态 HITL<br>可中断 / 可重评</div></div>
+    <div class="band">
+      <div class="row">
+        <div class="box vio"><div class="bt">① ingest / recall</div><div class="bd">候选集进入状态图</div></div>
+        <div class="box vio"><div class="bt">② judge 逐条判定</div><div class="bd">MET / PARTIALLY_MET / UNMET / UNKNOWN</div></div>
+        <div class="box vio"><div class="bt">③ evidence_verify</div><div class="bd">每条 MET 必须带原文引用并通过回查</div></div>
+        <div class="box warn"><div class="bt">④ AWAITING_REVIEW</div><div class="bd">人工闸门，SQLite checkpoint 持久化</div></div>
+        <div class="box vio"><div class="bt">⑤ approve / re_evaluate</div><div class="bd">定稿或带反馈重跑（≤2 次）</div></div>
+        <div class="box ok"><div class="bt">⑥ report</div><div class="bd">weighted_average_v1 加权得分 + 风险标记</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow"><div class="gap"></div><div class="chev">▼ ▼ ▼</div></div>
+
+  <div class="layer">
+    <div class="label"><div class="n">L4 · 检索</div><div class="t">多路向量 + RRF</div><div class="d">四语义维度<br>过滤条件下推</div></div>
+    <div class="band">
+      <div class="row">
+        <div class="box"><div class="bt">profile · 画像</div><div class="bd">城市 / 年限 / 学历 / 岗位意向</div></div>
+        <div class="box"><div class="bt">skill · 技能</div><div class="bd">技能标签与熟练度语义</div></div>
+        <div class="box"><div class="bt">project · 项目</div><div class="bd">项目经历与技术栈描述</div></div>
+        <div class="box"><div class="bt">fulltext · 全文</div><div class="bd">整份简历的主体语义</div></div>
+        <div class="box ok"><div class="bt">RRF 融合</div><div class="bd">多路名次融合，避免单路偏差</div></div>
+        <div class="box"><div class="bt">Qdrant Filter 下推</div><div class="bd">城市 / 年限 / 学历 / 必备技能在库侧先过滤</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow"><div class="gap"></div><div class="chev">▼ ▼ ▼</div></div>
+
+  <div class="layer">
+    <div class="label"><div class="n">L5 · 模型</div><div class="t">本地 + 远程模型</div><div class="d">embedding 本地<br>判定走 LLM</div></div>
+    <div class="band">
+      <div class="row">
+        <div class="box"><div class="bt">Ollama · bge-m3</div><div class="bd">1024 维中文 embedding（CPU 推理）</div></div>
+        <div class="box"><div class="bt">DeepSeek Flash</div><div class="bd">JD 结构化 · 逐条判定 · 证据抽取（结构化输出）</div></div>
+        <div class="box"><div class="bt">契约校验脚本</div><div class="bd">scripts/validate_contracts.py　ERROR 0 / WARN 0</div></div>
+        <div class="box"><div class="bt">评测基线</div><div class="bd">黄金集 + eval/reports 指标快照</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow"><div class="gap"></div><div class="chev">▼ ▼ ▼</div></div>
+
+  <div class="layer">
+    <div class="label"><div class="n">L6 · 数据</div><div class="t">向量库与状态</div><div class="d">三集合 + checkpoint<br>+ 报告库</div></div>
+    <div class="band">
+      <div class="row">
+        <div class="box"><div class="bt">candidates_v1</div><div class="bd">候选人结构化 payload + 4 路命名向量</div></div>
+        <div class="box"><div class="bt">chunks_v1</div><div class="bd">原文分块，证据引用的落点</div></div>
+        <div class="box"><div class="bt">jobs_v1</div><div class="bd">岗位要求 + 硬过滤条件</div></div>
+        <div class="box"><div class="bt">SQLite checkpoint</div><div class="bd">LangGraph 会话状态，可断点续跑</div></div>
+        <div class="box"><div class="bt">reports</div><div class="bd">审批后正式 MatchReport（可下载 JSON）</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><span class="dot" style="background:#2563EB"></span>前端展示层</span>
+    <span><span class="dot" style="background:#5B21B6"></span>Agent 编排层</span>
+    <span><span class="dot" style="background:#B54708"></span>人工闸门</span>
+    <span><span class="dot" style="background:#067647"></span>可解释产物与质量保障</span>
+  </div>
+</body>
+</html>
