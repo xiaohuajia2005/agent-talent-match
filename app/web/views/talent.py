@@ -68,12 +68,24 @@ def _table(rows: list[dict]) -> str | None:
         selection_mode="single-row",
         key="talent_table",
         column_config={
-            "姓名": st.column_config.TextColumn("姓名", width="small"),
-            "投递岗位": st.column_config.TextColumn("投递岗位", width="medium"),
-            "招聘类型": st.column_config.TextColumn("招聘类型", width="small"),
-            "性别": st.column_config.TextColumn("性别", width="small"),
-            "LLM 评分": st.column_config.TextColumn("LLM 评分", width="small"),
-            "匹配度": st.column_config.TextColumn("匹配度", width="small"),
+            "姓名": st.column_config.TextColumn(
+                "姓名", width="small", help="按姓名首字母排序（中文取拼音首字母），同字母内按姓名排"
+            ),
+            "投递岗位": st.column_config.TextColumn(
+                "投递岗位", width="medium", help="取该候选人最近一份正式报告的岗位；岗位已下线时退回报告里的岗位快照"
+            ),
+            "招聘类型": st.column_config.TextColumn(
+                "招聘类型", width="small", help="工作年限 ≤1 年或简历含应届/校招字样判校招，其余判社招"
+            ),
+            "性别": st.column_config.TextColumn(
+                "性别", width="small", help="只在简历写明「性别」时展示；缺失显示 —，不做推断"
+            ),
+            "LLM 评分": st.column_config.TextColumn(
+                "LLM 评分", width="small", help="报告 total_score（0–100），加权口径见 docs/weights.md"
+            ),
+            "匹配度": st.column_config.TextColumn(
+                "匹配度", width="small", help="命中要求占比 = stats.coverage × 100，来自同一份报告"
+            ),
         },
     )
     selected = getattr(event, "selection", None)
@@ -285,7 +297,4 @@ def render(api: MatchApi, config: WebConfig) -> None:
         st.session_state["talent_cid"] = picked
         st.rerun()
 
-    st.caption(
-        f"共 {len(view)} 人 · 排序：姓名首字母 → 姓名 · "
-        "评分与匹配度来自最近一次正式报告，匹配度 = 命中要求占比"
-    )
+    st.caption(f"共 {len(view)} 人")
