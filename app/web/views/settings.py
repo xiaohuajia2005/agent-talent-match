@@ -115,6 +115,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
             for key in [
                 "job_id",
                 "job_view",
+                "active_job_id",
                 "parsed_job",
                 "recall",
                 "thread_id",

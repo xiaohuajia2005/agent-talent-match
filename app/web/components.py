@@ -21,6 +21,7 @@ ASSET_DIR = PROJECT_ROOT / "assets" / "img"
 CSS_DIR = PROJECT_ROOT / "assets" / "css"
 CSS_PATH = CSS_DIR / "global.css"
 APP_CSS_PATH = CSS_DIR / "app.css"
+CUSTOM_CSS_PATH = CSS_DIR / "streamlit_custom.css"
 
 # 步骤条：顺序固定，页面只需传 key
 STEPS: tuple[tuple[str, str, str], ...] = (
@@ -34,12 +35,13 @@ STEPS: tuple[tuple[str, str, str], ...] = (
 STEP_KEYS = tuple(key for key, _label, _icon in STEPS)
 
 TONE_COLORS = {
-    "ok": ("#E9F5F0", "#0F6B4F", "#BFE3D6"),
-    "warn": ("#FFF7E6", "#9A5B00", "#F3D9A4"),
-    "err": ("#FEF3F2", "#B42318", "#F5C9C4"),
-    "idle": ("#EFE9DC", "#6B7280", "#D5CCB8"),
-    "info": ("#F2F5FB", "#0B3D91", "#E8EDF7"),
-    "accent": ("#FBEAEC", "#C8102E", "rgba(200,16,46,.3)"),
+    # P5-V2 蓝灰版：强调色只认科技蓝，语义色全部降饱和，不再出现米黄与亮绿
+    "ok": ("#EFF6FF", "#1D4ED8", "#DBEAFE"),
+    "warn": ("#FFFBEB", "#B45309", "#FDE68A"),
+    "err": ("#FEF2F2", "#B91C1C", "#FECACA"),
+    "idle": ("#F1F5F9", "#475569", "#E2E8F0"),
+    "info": ("#EEF2FF", "#3730A3", "#E0E7FF"),
+    "accent": ("#EFF6FF", "#2563EB", "#BFDBFE"),
 }
 
 # 判定 → 徽章样式
@@ -53,16 +55,16 @@ VERDICT_BADGE = {
 
 # 素材缺失时的最小兜底样式：只保证可读，不追求好看
 FALLBACK_CSS = """
-:root { --navy:#0B3D91; --crimson:#C8102E; --paper:#F6F2E9; --white:#fff;
-        --ink:#14213D; --muted:#6B7280; --line:#E4DDCE; --r-md:10px; }
+:root { --navy:#2563EB; --crimson:#B91C1C; --paper:#F8FAFC; --white:#fff;
+        --ink:#0F172A; --muted:#475569; --line:#E2E8F0; --r-md:12px; }
 .stApp { background: var(--paper); }
 .atm-card { background: var(--white); border: 1px solid var(--line); border-radius: var(--r-md); padding: 16px; }
-.atm-hero { background: var(--navy); color: #fff; border-radius: 16px; padding: 40px; }
-.atm-hero__title { font-size: 2.1rem; margin: 0 0 8px; }
-.atm-hero__lead { color: rgba(255,255,255,.86); margin: 0; }
-.atm-step { display: inline-block; padding: 4px 10px; border-radius: 999px; color: #6B7280; }
-.atm-step--current { background: #FBEAEC; color: #C8102E; }
-.atm-step--done { background: #E8EDF7; color: #0B3D91; }
+.atm-hero { background: #FFFFFF; color: var(--ink); border-radius: 12px; padding: 20px; }
+.atm-hero__title { font-size: 1.4rem; margin: 0 0 8px; }
+.atm-hero__lead { color: var(--muted); margin: 0; }
+.atm-step { display: inline-block; padding: 4px 10px; border-radius: 999px; color: #64748B; }
+.atm-step--current { background: #EFF6FF; color: #1D4ED8; }
+.atm-step--done { background: #F1F5F9; color: #475569; }
 .atm-empty { border: 1px dashed var(--line); border-radius: var(--r-md); padding: 16px; }
 .atm-badge { border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; font-size: .74rem; }
 """
@@ -117,9 +119,9 @@ def asset_svg_inline(name: str) -> str:
 
 @lru_cache(maxsize=1)
 def load_css() -> str:
-    """两层样式合并：global.css（组件基线）+ app.css（浅灰主题覆盖层）。"""
+    """三层样式合并：global（组件基线）→ app（工作台）→ streamlit_custom（硬覆盖）。"""
     parts: list[str] = []
-    for path in (CSS_PATH, APP_CSS_PATH):
+    for path in (CSS_PATH, APP_CSS_PATH, CUSTOM_CSS_PATH):
         try:
             text = path.read_text(encoding="utf-8")
         except OSError:
@@ -409,6 +411,69 @@ def panel_html(title: str, body: str) -> str:
     return f'<div class="atm-panel">{title_html}{body}</div>'
 
 
+# ---------- 界面层 v3：岗位卡片 / 通讯录卡片 ----------
+
+
+def job_card_html(title: str, salary: str, meta: str, tags: Iterable[str] = (), state: str = "开放中") -> str:
+    """岗位卡片：岗位名大字 + 薪资蓝字 + 浅灰元信息 + 浅蓝技能标签。"""
+    tag_html = "".join(f'<span class="atm-tag">{esc(tag)}</span>' for tag in tags)
+    state_html = f'<span class="atm-tag atm-tag--ghost">{esc(state)}</span>'
+    salary_html = f'<span class="atm-jobcard__salary">{esc(salary)}</span>' if salary else ""
+    return (
+        '<div class="atm-jobcard">'
+        f'<div class="atm-jobcard__head"><span class="atm-jobcard__title">{esc(title)}</span>'
+        f"{salary_html}{state_html}</div>"
+        f'<div class="atm-jobcard__meta">{esc(meta)}</div>'
+        f'<div class="atm-jobcard__tags">{tag_html}</div>'
+        "</div>"
+    )
+
+
+def contact_card_html(
+    name: str,
+    job_title: str,
+    score: Any = None,
+    match_pct: Any = None,
+    badge: str = "",
+) -> str:
+    """通讯录人物卡片：圆形首字母头像 + 姓名/岗位 + 匹配度进度条 + 右侧大字 LLM 评分。"""
+    label = (name or "?").strip()[:1] or "?"
+    if score is None:
+        score_html = '<b class="is-none">未评分</b><span>LLM 评分</span>'
+    else:
+        try:
+            score_html = f"<b>{float(score):.1f}</b><span>LLM 评分</span>"
+        except (TypeError, ValueError):
+            score_html = '<b class="is-none">未评分</b><span>LLM 评分</span>'
+    if match_pct is None:
+        bar_html = ""
+        pct_html = '<div class="atm-contact__pct">匹配度 —</div>'
+    else:
+        try:
+            pct = max(0.0, min(100.0, float(match_pct)))
+        except (TypeError, ValueError):
+            pct = 0.0
+        bar_html = f'<div class="atm-contact__bar"><i style="width:{pct:.0f}%"></i></div>'
+        pct_html = f'<div class="atm-contact__pct">匹配度 {pct:.0f}%</div>'
+    badge_html_part = f'<span class="atm-tag atm-tag--ghost">{esc(badge)}</span>' if badge else ""
+    return (
+        '<div class="atm-contact">'
+        f'<div class="atm-contact__ava">{esc(label)}</div>'
+        '<div class="atm-contact__body">'
+        f'<div class="atm-contact__name">{esc(name or "未解析姓名")}{badge_html_part}</div>'
+        f'<div class="atm-contact__job">{esc(job_title or "未投递")}</div>'
+        f"{bar_html}{pct_html}"
+        "</div>"
+        f'<div class="atm-contact__score">{score_html}</div>'
+        "</div>"
+    )
+
+
+def alpha_html(letter: str) -> str:
+    """通讯录式分组分割线：巨大的浅灰字母。"""
+    return f'<div class="atm-alpha">{esc(letter)}</div>'
+
+
 # ---------- Streamlit 薄封装 ----------
 def page_head(title: str, sub: str = "", actions: str = "") -> None:
     import streamlit as st
@@ -515,3 +580,27 @@ def quality(items: Iterable[dict[str, Any]]) -> None:
     import streamlit as st
 
     st.markdown(quality_html(items), unsafe_allow_html=True)
+
+
+def job_card(title: str, salary: str, meta: str, tags: Iterable[str] = (), state: str = "开放中") -> None:
+    import streamlit as st
+
+    st.markdown(job_card_html(title, salary, meta, tags, state), unsafe_allow_html=True)
+
+
+def contact_card(
+    name: str,
+    job_title: str,
+    score: Any = None,
+    match_pct: Any = None,
+    badge: str = "",
+) -> None:
+    import streamlit as st
+
+    st.markdown(contact_card_html(name, job_title, score, match_pct, badge), unsafe_allow_html=True)
+
+
+def alpha(letter: str) -> None:
+    import streamlit as st
+
+    st.markdown(alpha_html(letter), unsafe_allow_html=True)

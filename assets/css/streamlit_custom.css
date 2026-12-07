@@ -1,0 +1,298 @@
+/* P5-V2 钃濈伆鐗?路 纭鐩栧眰锛坅ssets/css/streamlit_custom.css锛? *
+ * 浣嶇疆锛歡lobal.css锛堣€佺粍浠跺熀绾匡級鈫?app.css锛堝伐浣滃彴灞傦級鈫?鏈枃浠讹紙鏈€鍚庡姞杞斤紝浼樺厛绾ф渶楂橈級銆? * 鑱岃矗锛氭妸 Streamlit 鍘熺敓銆岀嚎妗嗗浘銆嶅帇骞虫垚鍗＄墖鍖栧伐浣滃彴锛屽苟琛ラ綈 V2 鐨勬柊缁勪欢銆? *
+ * 纭害鏉燂細
+ * 1. 寮鸿皟鑹插彧鏈夌鎶€钃?#2563EB锛涗笉鐢ㄥぇ绾㈣壊/浜豢鑹诧紙璇箟鑹蹭篃闄嶉ケ鍜岋級銆? * 2. 涓嶅啀寰€姝ｆ枃閲屽灏忓瓧璇存槑锛岃В閲婁竴寰嬭蛋 title 灞炴€ф垨 [data-tip] 鎮仠姘旀场銆? * 3. 渚ф爮鏀惰捣鍚庡繀椤昏兘闈犻紶鏍囨偓鍋滄媺鍥炴潵锛?0px 鐑尯 鈫?262px锛夈€? */
+
+:root {
+  --v2-bg: #F8FAFC;
+  --v2-surface: #FFFFFF;
+  --v2-line: #E2E8F0;
+  --v2-ink: #0F172A;
+  --v2-ink-2: #475569;
+  --v2-ink-3: #94A3B8;
+  --v2-blue: #2563EB;
+  --v2-blue-dark: #1D4ED8;
+  --v2-blue-weak: #EFF6FF;
+  --v2-side: #0F172A;
+  --v2-side-hover: #1E293B;
+  --v2-r: 12px;
+  --v2-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .06);
+  --v2-shadow-hover: 0 8px 22px rgba(37, 99, 235, .14);
+}
+
+/* ---------- 鍘绘帀鍘熺敓瑁呴グ锛氶《閮ㄥ僵鑹叉笎鍙樻潯銆侀〉鑴氥€佸悇绉嶆弿杈?---------- */
+[data-testid="stDecoration"] { display: none !important; }
+[data-testid="stHeader"] { background: transparent !important; box-shadow: none !important; }
+[data-testid="stToolbar"] { right: 8px; }
+footer, [data-testid="stStatusWidget"] { display: none !important; }
+.stApp, .stApp > header { background: var(--v2-bg) !important; }
+[data-testid="stAppViewContainer"] > .main .block-container { padding-top: 1.6rem; max-width: 1180px; }
+
+/* ---------- 鎵€鏈夊鍣ㄤ吉瑁呮垚鍗＄墖 ---------- */
+[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]),
+[data-testid="stExpander"] details {
+  background: var(--v2-surface);
+  border: 1px solid var(--v2-line) !important;
+  border-radius: var(--v2-r) !important;
+  box-shadow: var(--v2-shadow);
+}
+[data-testid="stExpander"] details { padding: 2px 4px; }
+[data-testid="stExpander"] summary { font-weight: 600; }
+[data-testid="stExpander"] summary:hover { color: var(--v2-blue); }
+
+/* 鍗＄墖鍒楄〃閲岀殑涓€琛岋細鏁翠綋 hover 鍙樿摑杈?+ 闃村奖鍔犳繁 */
+[class*="st-key-jobcard"], [class*="st-key-candcard"] {
+  background: var(--v2-surface);
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-r);
+  box-shadow: var(--v2-shadow);
+  padding: 14px 18px !important;
+  margin-bottom: 10px;
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+[class*="st-key-jobcard"]:hover, [class*="st-key-candcard"]:hover {
+  border-color: var(--v2-blue);
+  box-shadow: var(--v2-shadow-hover);
+  transform: translateY(-1px);
+}
+/* 鍗＄墖鍐呭垪闂磋窛鏀剁揣锛岄伩鍏嶆寜閽鍒板緢杩?*/
+[class*="st-key-jobcard"] [data-testid="stHorizontalBlock"],
+[class*="st-key-candcard"] [data-testid="stHorizontalBlock"] { align-items: center; gap: 8px; }
+
+/* ---------- 渚ф爮锛氭繁钃濈伆 + 鍥炬爣鑿滃崟 ---------- */
+section[data-testid="stSidebar"] {
+  background: var(--v2-side) !important;
+  border-right: none;
+}
+section[data-testid="stSidebar"] * { color: #E2E8F0; }
+section[data-testid="stSidebar"] .atm-brand__name,
+section[data-testid="stSidebar"] .atm-brand__mark { color: #FFFFFF; }
+
+.atm-nav { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 0; }
+.atm-nav__item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 10px;
+  color: #CBD5E1 !important; font-size: .95rem; line-height: 1.2;
+  text-decoration: none !important;
+  transition: background .14s ease, color .14s ease, transform .14s ease;
+  cursor: pointer;
+}
+.atm-nav__item:hover { background: var(--v2-side-hover); color: #FFFFFF !important; transform: translateX(1px); }
+.atm-nav__item svg {
+  width: 18px; height: 18px; flex: 0 0 18px;
+  stroke: currentColor; fill: none; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+  opacity: .82;
+}
+.atm-nav__item--on {
+  background: var(--v2-blue) !important;
+  color: #FFFFFF !important;
+  font-weight: 700;
+  font-size: 1rem;
+  box-shadow: 0 2px 10px rgba(37, 99, 235, .35);
+}
+.atm-nav__item--on svg { opacity: 1; }
+.atm-nav__item--on:hover { background: var(--v2-blue-dark) !important; }
+
+/* 宸︿笅瑙掔増鏈彿锛氭祬缁垮皬鍦嗙偣 + 娴呯伆鏂囧瓧 */
+.atm-side-foot {
+  position: fixed; left: 26px; bottom: 16px; z-index: 5;
+  padding: 0; margin: 0; font-size: .74rem; color: #94A3B8 !important;
+}
+body:has(section[data-testid="stSidebar"][data-collapsed="true"]) .atm-side-foot,
+body:has(section[data-testid="stSidebar"][aria-expanded="false"]) .atm-side-foot { display: none; }
+.atm-side-foot__dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  margin-right: 6px; vertical-align: 1px;
+  background: #4ADE80; box-shadow: 0 0 0 3px rgba(74, 222, 128, .16);
+}
+.atm-side-foot__dot--off { background: #94A3B8; box-shadow: none; }
+
+/* ---------- 宀椾綅鍗＄墖 ---------- */
+.atm-jobcard__head { display: flex; align-items: baseline; gap: 10px; }
+.atm-jobcard__title { font-size: 1.06rem; font-weight: 700; color: var(--v2-ink); letter-spacing: .01em; }
+.atm-jobcard__salary { font-size: .95rem; font-weight: 700; color: var(--v2-blue); }
+.atm-jobcard__meta { margin-top: 6px; font-size: .82rem; color: var(--v2-ink-3); }
+.atm-jobcard__tags { margin-top: 9px; display: flex; flex-wrap: wrap; gap: 6px; }
+.atm-tag {
+  display: inline-block; padding: 2px 9px; border-radius: 6px;
+  background: var(--v2-blue-weak); color: var(--v2-blue-dark);
+  font-size: .76rem; font-weight: 600;
+}
+.atm-tag--ghost { background: #F1F5F9; color: var(--v2-ink-2); font-weight: 500; }
+
+/* ---------- 浜烘墠搴撻€氳褰?---------- */
+.atm-alpha {
+  font-size: 2.1rem; font-weight: 800; color: #E2E8F0; letter-spacing: .04em;
+  line-height: 1; margin: 18px 0 8px; border-bottom: 1px solid var(--v2-line);
+  padding-bottom: 6px;
+}
+.atm-alpha:first-child { margin-top: 4px; }
+.atm-contact { display: flex; align-items: center; gap: 14px; }
+.atm-contact__ava {
+  flex: 0 0 46px; width: 46px; height: 46px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--v2-blue-weak); color: var(--v2-blue-dark);
+  font-size: 1.06rem; font-weight: 700;
+}
+.atm-contact__body { flex: 1 1 auto; min-width: 0; }
+.atm-contact__name { font-size: 1rem; font-weight: 700; color: var(--v2-ink); display: flex; align-items: center; gap: 8px; }
+.atm-contact__job { margin-top: 3px; font-size: .82rem; color: var(--v2-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atm-contact__bar {
+  margin-top: 8px; height: 6px; border-radius: 999px; background: #EEF2F7; overflow: hidden;
+}
+.atm-contact__bar i { display: block; height: 100%; border-radius: 999px; background: var(--v2-blue); }
+.atm-contact__pct { margin-top: 5px; font-size: .74rem; color: var(--v2-ink-3); }
+.atm-contact__score { flex: 0 0 auto; text-align: right; padding-left: 10px; }
+.atm-contact__score b { display: block; font-size: 1.7rem; line-height: 1.1; color: var(--v2-ink); font-variant-numeric: tabular-nums; }
+.atm-contact__score span { font-size: .72rem; color: var(--v2-ink-3); }
+.atm-contact__score b.is-none { color: #CBD5E1; font-size: 1rem; font-weight: 600; }
+
+/* A-Z 绱㈠紩锛氱珫鎺掔獎鏉?*/
+.atm-letters { display: flex; flex-direction: column; gap: 2px; align-items: stretch; }
+.atm-letters__hint { font-size: .7rem; color: var(--v2-ink-3); margin-bottom: 4px; text-align: center; }
+
+/* ---------- 涓诲尯鍩熺殑閫夋嫨鍣ㄤ吉瑁呮垚鍒嗘鎺т欢锛堝尮閰嶄腑蹇?/ 璇勬祴涓庤缃?椤靛唴鍒囨崲锛?---------- */
+.block-container [data-testid="stRadio"] > div[role="radiogroup"] {
+  flex-direction: row; gap: 6px; background: #F1F5F9;
+  padding: 4px; border-radius: 10px; width: fit-content;
+}
+.block-container [data-testid="stRadio"] label[data-testid="stRadioOption"] {
+  padding: 6px 14px !important; border-radius: 8px; background: transparent;
+}
+.block-container [data-testid="stRadio"] label[data-testid="stRadioOption"] p { font-size: .88rem; margin: 0; }
+.block-container [data-testid="stRadio"] div[data-selected="true"] > label[data-testid="stRadioOption"] {
+  background: var(--v2-surface); box-shadow: 0 1px 3px rgba(15, 23, 42, .12);
+}
+.block-container [data-testid="stRadio"] div[data-selected="true"] p { color: var(--v2-blue); font-weight: 700; }
+.block-container [data-testid="stRadio"] label[data-testid="stRadioOption"] > div > div:first-child { display: none !important; }
+
+/* ---------- 鎸夐挳锛氱粺涓€绉戞妧钃濊姘旓紝骞叉帀澶х孩/浜豢 ---------- */
+.stButton > button, .stDownloadButton > button {
+  border-radius: 8px; border: 1px solid var(--v2-line); background: var(--v2-surface);
+  color: var(--v2-ink); font-weight: 500; box-shadow: none;
+}
+.stButton > button:hover, .stDownloadButton > button:hover {
+  border-color: var(--v2-blue); color: var(--v2-blue); background: var(--v2-blue-weak);
+}
+.stButton > button[kind="primary"] {
+  background: var(--v2-blue) !important; border-color: var(--v2-blue) !important; color: #FFFFFF !important;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, .24);
+}
+.stButton > button[kind="primary"]:hover { background: var(--v2-blue-dark) !important; border-color: var(--v2-blue-dark) !important; }
+
+/* 琛ㄦ牸 / 杈撳叆 / 鎻愮ず锛氱粏杈规銆佹棤褰╄壊鍧?*/
+[data-testid="stDataFrame"], [data-testid="stTable"] {
+  border: 1px solid var(--v2-line); border-radius: var(--v2-r); overflow: hidden;
+}
+.stAlert { border-radius: 10px; border: 1px solid var(--v2-line); }
+[data-testid="stMetric"] {
+  background: var(--v2-surface); border: 1px solid var(--v2-line);
+  border-radius: var(--v2-r); box-shadow: var(--v2-shadow);
+}
+[data-testid="stMetricValue"] { color: var(--v2-ink); font-weight: 700; }
+.stTabs [data-baseweb="tab-list"] { gap: 4px; border-bottom: 1px solid var(--v2-line); }
+.stTabs [data-baseweb="tab"] { font-size: .9rem; padding: 8px 14px; color: var(--v2-ink-2); }
+.stTabs [aria-selected="true"] { color: var(--v2-blue) !important; font-weight: 700; }
+.stTabs [data-baseweb="tab-highlight"] { background: var(--v2-blue); }
+
+/* 鑰佺粍浠堕噷鐨勭孩鑹茶楗版潯锛?atm-section h3::before锛夊湪钃濈伆鐗堥噷鐩存帴鍏虫帀锛屾敼鐢辫摑鑹插乏杈规琛ㄨ揪灞傜骇 */
+.atm-section h3::before { display: none !important; }
+/* ---------- 侧栏菜单（st.button 版）：图标靠 mask、悬停说明靠 ::after ---------- */
+section[data-testid="stSidebar"] .stButton > button {
+  justify-content: flex-start; gap: 10px; width: 100%;
+  background: transparent !important; border: none !important; box-shadow: none !important;
+  color: #CBD5E1 !important; font-size: .95rem; font-weight: 400;
+  padding: 10px 12px; border-radius: 10px; min-height: 0; line-height: 1.2;
+  transition: background .14s ease, color .14s ease;
+}
+section[data-testid="stSidebar"] .stButton > button:hover {
+  background: #1E293B !important; color: #FFFFFF !important; border: none !important;
+}
+section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
+  background: #2563EB !important; color: #FFFFFF !important;
+  font-weight: 700; font-size: 1rem; box-shadow: 0 2px 10px rgba(37, 99, 235, .35);
+}
+section[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {
+  background: #1D4ED8 !important;
+}
+section[data-testid="stSidebar"] .stButton > button::before {
+  content: ""; flex: 0 0 18px; width: 18px; height: 18px;
+  background-color: currentColor; opacity: .85;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-size: contain; mask-size: contain; -webkit-mask-position: center; mask-position: center;
+}
+section[data-testid="stSidebar"] .stButton > button[kind="primary"]::before { opacity: 1; }
+section[data-testid="stSidebar"] .st-key-nav-jobs button::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%227%22%20width%3D%2218%22%20height%3D%2213%22%20rx%3D%222.2%22%2F%3E%3Cpath%20d%3D%22M8.2%207V5.6A1.6%201.6%200%200%201%209.8%204h4.4a1.6%201.6%200%200%201%201.6%201.6V7%22%2F%3E%3Cpath%20d%3D%22M3%2012.2h18%22%2F%3E%3C%2Fsvg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%227%22%20width%3D%2218%22%20height%3D%2213%22%20rx%3D%222.2%22%2F%3E%3Cpath%20d%3D%22M8.2%207V5.6A1.6%201.6%200%200%201%209.8%204h4.4a1.6%201.6%200%200%201%201.6%201.6V7%22%2F%3E%3Cpath%20d%3D%22M3%2012.2h18%22%2F%3E%3C%2Fsvg%3E");
+}
+section[data-testid="stSidebar"] .st-key-nav-talent button::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%229.2%22%20cy%3D%228.4%22%20r%3D%223.3%22%2F%3E%3Cpath%20d%3D%22M2.8%2020c0-3.4%202.9-5.6%206.4-5.6s6.4%202.2%206.4%205.6%22%2F%3E%3Cpath%20d%3D%22M16.6%205.4a3.1%203.1%200%200%201%200%206%22%2F%3E%3Cpath%20d%3D%22M17.9%2014.9c2%20.7%203.3%202.4%203.3%204.6%22%2F%3E%3C%2Fsvg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%229.2%22%20cy%3D%228.4%22%20r%3D%223.3%22%2F%3E%3Cpath%20d%3D%22M2.8%2020c0-3.4%202.9-5.6%206.4-5.6s6.4%202.2%206.4%205.6%22%2F%3E%3Cpath%20d%3D%22M16.6%205.4a3.1%203.1%200%200%201%200%206%22%2F%3E%3Cpath%20d%3D%22M17.9%2014.9c2%20.7%203.3%202.4%203.3%204.6%22%2F%3E%3C%2Fsvg%3E");
+}
+section[data-testid="stSidebar"] .st-key-nav-resume button::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%2015.5V3.6%22%2F%3E%3Cpath%20d%3D%22M7.6%208%2012%203.6%2016.4%208%22%2F%3E%3Cpath%20d%3D%22M4%2014.8v3.4A1.8%201.8%200%200%200%205.8%2020h12.4a1.8%201.8%200%200%200%201.8-1.8v-3.4%22%2F%3E%3C%2Fsvg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%2015.5V3.6%22%2F%3E%3Cpath%20d%3D%22M7.6%208%2012%203.6%2016.4%208%22%2F%3E%3Cpath%20d%3D%22M4%2014.8v3.4A1.8%201.8%200%200%200%205.8%2020h12.4a1.8%201.8%200%200%200%201.8-1.8v-3.4%22%2F%3E%3C%2Fsvg%3E");
+}
+section[data-testid="stSidebar"] .st-key-nav-match button::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%228.2%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%223.2%22%2F%3E%3Cpath%20d%3D%22M12%201.8v3.2M12%2019v3.2M1.8%2012h3.2M19%2012h3.2%22%2F%3E%3C%2Fsvg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%228.2%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%223.2%22%2F%3E%3Cpath%20d%3D%22M12%201.8v3.2M12%2019v3.2M1.8%2012h3.2M19%2012h3.2%22%2F%3E%3C%2Fsvg%3E");
+}
+section[data-testid="stSidebar"] .st-key-nav-settings button::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%207.2h9.4M18.2%207.2H20M4%2016.8h3.6M12.4%2016.8H20%22%2F%3E%3Ccircle%20cx%3D%2215.8%22%20cy%3D%227.2%22%20r%3D%222.2%22%2F%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2216.8%22%20r%3D%222.2%22%2F%3E%3C%2Fsvg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%207.2h9.4M18.2%207.2H20M4%2016.8h3.6M12.4%2016.8H20%22%2F%3E%3Ccircle%20cx%3D%2215.8%22%20cy%3D%227.2%22%20r%3D%222.2%22%2F%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2216.8%22%20r%3D%222.2%22%2F%3E%3C%2Fsvg%3E");
+}
+section[data-testid="stSidebar"] .stButton { position: relative; }
+section[data-testid="stSidebar"] .stButton > button::after {
+  content: ""; position: absolute; left: 14px; top: calc(100% + 6px); z-index: 40;
+  width: max-content; max-width: 220px; padding: 7px 10px; border-radius: 8px;
+  background: #1E293B; color: #E2E8F0; font-size: .74rem; font-weight: 400; line-height: 1.5;
+  border: 1px solid rgba(148, 163, 184, .28); box-shadow: 0 8px 20px rgba(0, 0, 0, .28);
+  opacity: 0; visibility: hidden; transform: translateY(-3px); pointer-events: none;
+  transition: opacity .14s ease, transform .14s ease; white-space: normal; text-align: left;
+}
+section[data-testid="stSidebar"] .stButton > button:hover::after {
+  opacity: 1; visibility: visible; transform: translateY(0);
+}
+section[data-testid="stSidebar"] .st-key-nav-jobs button:hover::after { content: "管理录入的岗位JD，点卡片进 JD 详情"; }
+section[data-testid="stSidebar"] .st-key-nav-talent button:hover::after { content: "按姓名首字母浏览人才，查看 LLM 评分与匹配度"; }
+section[data-testid="stSidebar"] .st-key-nav-resume button:hover::after { content: "上传 PDF 简历，解析后进人才库"; }
+section[data-testid="stSidebar"] .st-key-nav-match button:hover::after { content: "跑召回与精判、看候选结果、出匹配报告"; }
+section[data-testid="stSidebar"] .st-key-nav-settings button:hover::after { content: "离线评测指标、链路状态与技术栈"; }
+
+/* st.button 内部是 flex 容器，必须一起改成左对齐，否则图标在左、文字居中 */
+section[data-testid="stSidebar"] .stButton > button > div {
+  justify-content: flex-start !important;
+  width: 100%;
+  gap: 10px;
+}
+section[data-testid="stSidebar"] .stButton > button p {
+  font-size: .95rem !important;
+  font-weight: inherit;
+  margin: 0;
+}
+section[data-testid="stSidebar"] .stButton > button[kind="primary"] p { font-size: 1rem !important; font-weight: 700; }
+/* 老 hero 的红色/粉色径向渐变底图（hero-bg.webp）在蓝灰版里必须彻底关掉 */
+.atm-hero, .atm-hero--image, .atm-hero--compact {
+  background-image: none !important;
+  background: var(--v2-surface) !important;
+  border: 1px solid var(--v2-line) !important;
+  box-shadow: var(--v2-shadow);
+}
+.atm-hero__eyebrow { color: var(--v2-ink-3) !important; }
+.atm-hero__lead { color: var(--v2-ink-2) !important; }/* hero 右下角那圈朱红径向光斑也一并去掉 */
+.atm-hero::after { display: none !important; }
+/* 收起态的坑：Streamlit 会把整块侧栏 translateX(-300px) 挪出屏幕，
+   只改宽度是拉不回来的（内容仍在视口外）。这里把 transform 一并归零。 */
+section[data-testid="stSidebar"][data-collapsed="true"],
+section[data-testid="stSidebar"][aria-expanded="false"] {
+  transform: none !important;
+  transition: width .16s ease, min-width .16s ease;
+}
+section[data-testid="stSidebar"][data-collapsed="true"]:hover,
+section[data-testid="stSidebar"][aria-expanded="false"]:hover,
+body:has(.atm-side-hot:hover) section[data-testid="stSidebar"][data-collapsed="true"],
+body:has(.atm-side-hot:hover) section[data-testid="stSidebar"][aria-expanded="false"] {
+  width: 262px !important;
+  min-width: 262px !important;
+  transform: none !important;
+  overflow: visible !important;
+}/* 收起时藏起版本号，但悬停展开后要露出来 */
+body:has(section[data-testid="stSidebar"][data-collapsed="true"]:hover) .atm-side-foot,
+body:has(section[data-testid="stSidebar"][aria-expanded="false"]:hover) .atm-side-foot { display: block; }

@@ -1,10 +1,11 @@
-"""P5/P6 演示前端入口：`streamlit run app/web/app.py --server.port 8502`（或 `.\\run_web.ps1`）。
+"""P5-V2 演示前端入口：`streamlit run app/web/app.py --server.port 8502`（或 `.\\run_web.ps1`）。
 
-信息结构（P6.6 改造）：
-- 首页 = 岗位管理（岗位列表 → 岗位 JD 二级页）；
-- 人才库 = 按姓名首字母排序的人才表，点进去看 LLM 评价 / 人工备注 / 简历原件；
-- 技术栈与 LLM 配置从首页挪到最后（设置页）；
-- 侧栏收起后留热区，鼠标移入自动展开，不会「收起来就回不来」。
+信息结构（V2 蓝灰版）：
+- 首页 = 岗位管理：岗位卡片列表，点「查看 JD 详情」进二级页，可返回；
+- 人才库 = 通讯录：按岗位切 tab、左侧 A-Z 索引、人物卡片（LLM 评分 + 匹配度进度条）；
+- 侧栏只留 5 个入口（岗位管理 / 人才库 / 简历入库 / 匹配中心 / 评测与设置），
+  匹配中心内部再分「执行匹配 / 候选结果 / 报告审批」，避免八个入口挤在一起；
+- 侧栏收起后留 10px 热区，鼠标移入自动展开，不会「收起来就回不来」。
 """
 
 from __future__ import annotations
@@ -30,42 +31,87 @@ from app.web.api_client import ApiError, MatchApi  # noqa: E402
 from app.web.components import inject_theme  # noqa: E402
 from app.web.config import WebConfig  # noqa: E402
 from app.web.views import (  # noqa: E402
-    candidates,
-    evaluation,
     jobs,
-    report,
     resume,
-    settings,
+    shell,
     talent,
-    jd,
 )
 
 PAGES = {
     "岗位管理": jobs.render,
     "人才库": talent.render,
     "简历入库": resume.render,
-    "智能匹配": jd.render,
-    "匹配结果": candidates.render,
-    "报告与审批": report.render,
-    "评测": evaluation.render,
-    "设置": settings.render,
+    "匹配中心": shell.match_center,
+    "评测与设置": shell.eval_settings,
 }
 
-# 旧会话里可能残留老页面名，做个别名，避免 KeyError
+# 侧栏顺序 + 每项的 CSS 钩子（图标与悬停说明都挂在 .st-key-nav-* 上，见 streamlit_custom.css）
+NAV_ITEMS = [
+    ("岗位管理", "nav-jobs"),
+    ("人才库", "nav-talent"),
+    ("简历入库", "nav-resume"),
+    ("匹配中心", "nav-match"),
+    ("评测与设置", "nav-settings"),
+]
+
+# 旧会话/旧代码里的页面名 → 新入口；括号里是落在「匹配中心 / 评测与设置」的哪个子页
 _ALIASES = {
     "首页": "岗位管理",
     "首页介绍": "岗位管理",
-    "JD 录入与召回": "智能匹配",
-    "JD 录入 & 人才库检索": "智能匹配",
-    "候选人列表": "匹配结果",
-    "候选结果列表": "匹配结果",
-    "报告与审批": "报告与审批",
-    "匹配报告与人工审批": "报告与审批",
+    "简历上传": "简历入库",
+    "智能匹配": "匹配中心",
+    "JD 录入与召回": "匹配中心",
+    "JD 录入 & 人才库检索": "匹配中心",
+    "匹配结果": "匹配中心",
+    "候选结果列表": "匹配中心",
+    "候选人列表": "匹配中心",
+    "报告与审批": "匹配中心",
+    "匹配报告与人工审批": "匹配中心",
+    "评测": "评测与设置",
+    "评测面板": "评测与设置",
+    "设置": "评测与设置",
+}
+_TAB_HINTS = {
+    "智能匹配": "执行匹配",
+    "JD 录入与召回": "执行匹配",
+    "JD 录入 & 人才库检索": "执行匹配",
+    "匹配结果": "候选结果",
+    "候选结果列表": "候选结果",
+    "候选人列表": "候选结果",
+    "报告与审批": "报告审批",
+    "匹配报告与人工审批": "报告审批",
+    "评测": "评测",
     "评测面板": "评测",
+    "设置": "设置",
 }
 
 
-def _sidebar(api_base_default: str) -> tuple[str, str]:
+def _resolve_page() -> str:
+    """页面状态：刚点过侧栏链接就以 URL 为准，否则以 session_state 为准。
+
+    侧栏是 `<a href="?page=...">`，点击后 Streamlit 会保留会话再 rerun，
+    所以不能用「session_state 无条件优先」，否则点了菜单不跳转。
+    """
+    url_page = st.query_params.get("page")
+    if url_page and url_page != st.session_state.get("_page_seen"):
+        raw = str(url_page)  # 用户刚点了侧栏链接（或浏览器前进/后退）
+    else:
+        raw = str(st.session_state.get("page") or url_page or "岗位管理")
+
+    tab = _TAB_HINTS.get(raw)
+    if tab:
+        st.session_state["match_tab" if tab != "设置" and tab != "评测" else "eval_tab"] = tab
+
+    page = _ALIASES.get(raw, raw)
+    return page if page in PAGES else "岗位管理"
+
+
+def _goto(name: str) -> None:
+    """侧栏点击回调：只改会话里的页面，不触发整页刷新（保住召回结果等上下文）。"""
+    st.session_state["page"] = name
+
+
+def _sidebar(api_base_default: str, page: str) -> None:
     with st.sidebar:
         st.markdown(
             '<div class="atm-brand">'
@@ -75,31 +121,32 @@ def _sidebar(api_base_default: str) -> tuple[str, str]:
             "</div>",
             unsafe_allow_html=True,
         )
-
-        page = st.session_state.get("page", "岗位管理")
-        page = _ALIASES.get(page, page)
-        if page not in PAGES:
-            page = "岗位管理"
-        page = st.radio("导航", list(PAGES), index=list(PAGES).index(page), label_visibility="collapsed")
-        st.session_state["page"] = page
+        for name, key in NAV_ITEMS:
+            st.button(
+                name,
+                key=key,
+                type="primary" if name == page else "secondary",
+                width="stretch",
+                on_click=_goto,
+                args=(name,),
+            )
 
         try:
             health = MatchApi(api_base_default, timeout=2.5).healthz()
             st.markdown(
-                f'<div class="atm-side-status"><span class="atm-side-status__dot"></span>'
-                f'后端在线 · v{health.get("version")}</div>',
+                '<div class="atm-side-foot"><span class="atm-side-foot__dot"></span>'
+                f'后端在线 v{health.get("version")}</div>',
                 unsafe_allow_html=True,
             )
         except ApiError:
             st.markdown(
-                '<div class="atm-side-status"><span class="atm-side-status__dot atm-side-status__dot--off">'
-                "</span>后端离线 · 去「设置」检查</div>",
+                '<div class="atm-side-foot"><span class="atm-side-foot__dot atm-side-foot__dot--off">'
+                "</span>后端离线 · 去「评测与设置」检查</div>",
                 unsafe_allow_html=True,
             )
 
-    # 侧栏收起时的左边缘热区：CSS 里只在 aria-expanded=false 时启用
+    # 侧栏收起时的左边缘热区：CSS 里只在收起态启用
     st.markdown('<div class="atm-side-hot"></div>', unsafe_allow_html=True)
-    return page, st.session_state.get("api_base_url", api_base_default)
 
 
 def main() -> None:
@@ -112,8 +159,10 @@ def main() -> None:
     inject_theme()
     config = WebConfig.from_env()
 
-    page, api_base = _sidebar(config.api_base_url)
-    api = MatchApi(api_base, config=config)
+    page = _resolve_page()
+    st.session_state["page"] = page
+    _sidebar(config.api_base_url, page)
+    api = MatchApi(st.session_state.get("api_base_url", config.api_base_url), config=config)
 
     try:
         PAGES[page](api, config)
@@ -122,6 +171,11 @@ def main() -> None:
     except Exception as exc:  # noqa: BLE001 - 演示层兜底，避免整页白屏
         st.error(f"页面渲染异常：{exc}")
         st.caption("先确认后端 /healthz 可用；仍失败请查看启动终端里的 traceback。")
+
+    # URL 与状态保持一致：既让侧栏链接/浏览器前后退有据可依，也避免两套状态打架
+    if st.query_params.get("page") != page:
+        st.query_params["page"] = page
+    st.session_state["_page_seen"] = page
 
 
 if __name__ == "__main__":

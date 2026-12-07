@@ -1,15 +1,23 @@
-"""人才库：姓名首字母排序的六列人才表 → 人才详情（LLM 评价 / 人工备注 / 简历原件）。
+"""人才库：手机通讯录式浏览（A-Z 索引 + 人物卡片）→ 人才详情（LLM 评价 / 备注 / 简历原件）。
 
 数据全部来自后端只读接口（/talent、/talent/{id}），前端不直连数据库。
 """
 
 from __future__ import annotations
 
-import pandas as pd
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
-from app.web.components import chips, detail_head, kpis, page_head, section, verdict_row
+from app.web.components import (
+    alpha,
+    chips,
+    contact_card,
+    detail_head,
+    kpis,
+    page_head,
+    section,
+    verdict_row,
+)
 from app.web.config import WebConfig
 from app.web.display import short
 
@@ -19,15 +27,6 @@ RECOMMENDATION_TEXT = {
     "WEAK_MATCH": "弱匹配",
     "NO_MATCH": "不匹配",
 }
-
-
-def _recommendation_tone(value: str) -> str:
-    return {
-        "STRONG_MATCH": "ok",
-        "MATCH": "ok",
-        "WEAK_MATCH": "warn",
-        "NO_MATCH": "err",
-    }.get(value or "", "idle")
 
 
 def _pct(value) -> str:
@@ -48,65 +47,71 @@ def _score(value) -> str:
         return "—"
 
 
-def _table(rows: list[dict]) -> str | None:
-    frame = pd.DataFrame(
-        {
-            "姓名": [row["name"] for row in rows],
-            "投递岗位": [row["job_title"] for row in rows],
-            "招聘类型": [row["employment_type"] for row in rows],
-            "性别": [row["gender"] for row in rows],
-            "LLM 评分": [_score(row.get("llm_score")) for row in rows],
-            "匹配度": [_pct(row.get("match_pct")) for row in rows],
-        }
-    )
-    event = st.dataframe(
-        frame,
-        width="stretch",
-        hide_index=True,
-        height=min(38 * (len(rows) + 1) + 6, 620),
-        on_select="rerun",
-        selection_mode="single-row",
-        key="talent_table",
-        column_config={
-            "姓名": st.column_config.TextColumn(
-                "姓名", width="small", help="按姓名首字母排序（中文取拼音首字母），同字母内按姓名排"
-            ),
-            "投递岗位": st.column_config.TextColumn(
-                "投递岗位", width="medium", help="取该候选人最近一份正式报告的岗位；岗位已下线时退回报告里的岗位快照"
-            ),
-            "招聘类型": st.column_config.TextColumn(
-                "招聘类型", width="small", help="工作年限 ≤1 年或简历含应届/校招字样判校招，其余判社招"
-            ),
-            "性别": st.column_config.TextColumn(
-                "性别", width="small", help="只在简历写明「性别」时展示；缺失显示 —，不做推断"
-            ),
-            "LLM 评分": st.column_config.TextColumn(
-                "LLM 评分", width="small", help="报告 total_score（0–100），加权口径见 docs/weights.md"
-            ),
-            "匹配度": st.column_config.TextColumn(
-                "匹配度", width="small", help="命中要求占比 = stats.coverage × 100，来自同一份报告"
-            ),
-        },
-    )
-    selected = getattr(event, "selection", None)
-    picked = list(getattr(selected, "rows", []) or [])
-    if picked:
-        return rows[picked[0]]["candidate_id"]
-    return None
+def _groups(rows: list[dict]) -> list[tuple[str, list[dict]]]:
+    """按首字母分组，保持后端给的 initial→name 顺序。"""
+    ordered: list[tuple[str, list[dict]]] = []
+    for row in rows:
+        initial = row.get("initial") or "#"
+        if not ordered or ordered[-1][0] != initial:
+            ordered.append((initial, []))
+        ordered[-1][1].append(row)
+    return ordered
+
+
+def _directory(rows: list[dict], prefix: str) -> None:
+    """左窄列 A-Z 索引 + 右宽列人物卡片。"""
+    groups = _groups(rows)
+    letters = [letter for letter, _items in groups]
+
+    left, right = st.columns([1, 8])
+    with left:
+        st.markdown('<div class="atm-letters__hint">索引</div>', unsafe_allow_html=True)
+        state_key = f"letter-{prefix}"
+        picked = st.session_state.get(state_key, "全部")
+        if picked != "全部" and picked not in letters:
+            picked = "全部"
+        if st.button("全部", key=f"{prefix}-letter-ALL", width="stretch",
+                     type="primary" if picked == "全部" else "secondary"):
+            st.session_state[state_key] = "全部"
+            st.rerun()
+        for letter in letters:
+            if st.button(letter, key=f"{prefix}-letter-{letter}", width="stretch",
+                         type="primary" if picked == letter else "secondary"):
+                st.session_state[state_key] = letter
+                st.rerun()
+
+    with right:
+        shown = [group for group in groups if picked in ("全部", group[0])]
+        for letter, items in shown:
+            alpha(letter)
+            for offset, row in enumerate(items):
+                index = f"{prefix}{letter}{offset}"
+                with st.container(key=f"candcard{index}"):
+                    body, action = st.columns([9, 1])
+                    with body:
+                        contact_card(
+                            row.get("name") or "未解析姓名",
+                            row.get("job_title") or "未投递",
+                            row.get("llm_score"),
+                            row.get("match_pct"),
+                            badge=row.get("employment_type") or "",
+                        )
+                    with action:
+                        if st.button("详情", key=f"cand-go-{index}", width="stretch"):
+                            st.session_state["talent_cid"] = row.get("candidate_id")
+                            st.rerun()
 
 
 def _render_note(api: MatchApi, candidate_id: str, note: dict) -> None:
-    section("人工备注")
     text = st.text_area(
-        "备注",
+        "人工备注",
         value=note.get("note") or "",
-        height=120,
+        height=140,
         placeholder="例如：沟通顺畅，安排一面；薪资预期偏高。",
-        label_visibility="collapsed",
     )
     left, right = st.columns([1, 2])
     with left:
-        if st.button("保存备注", type="primary"):
+        if st.button("保存备注", type="primary", width="stretch"):
             try:
                 api.save_note(candidate_id, text)
             except ApiError as exc:
@@ -120,35 +125,33 @@ def _render_note(api: MatchApi, candidate_id: str, note: dict) -> None:
 
 
 def _render_resume(api: MatchApi, candidate_id: str, resume: dict | None) -> None:
-    section("简历原件")
     if resume:
-        st.caption(f'{resume.get("filename")} · {resume.get("size_bytes", 0) // 1024} KB · 存于业务库 BLOB')
+        st.caption(f'{resume.get("filename")} · {resume.get("size_bytes", 0) // 1024} KB')
         try:
             data = api.resume_bytes(candidate_id)
         except ApiError as exc:
             st.warning(exc.user_text())
-        else:
-            shown = False
-            if hasattr(st, "pdf"):
-                try:
-                    st.pdf(data, height=520)
-                    shown = True
-                except Exception:  # noqa: BLE001 - 未装 streamlit-pdf 时退回 iframe 预览
-                    shown = False
-            if not shown:
-                # 兜底：后端按 inline 返回 PDF，直接塞进 iframe，浏览器自带阅读器渲染
-                url = f"{api.base_url}/talent/{candidate_id}/resume"
-                st.components.v1.iframe(url, height=520)
-                st.caption("若上方空白，说明浏览器不允许内嵌预览，可用下面的下载按钮。")
-            st.download_button(
-                "下载简历 PDF",
-                data,
-                file_name=resume.get("filename") or "resume.pdf",
-                mime="application/pdf",
-            )
+            return
+        shown = False
+        if hasattr(st, "pdf"):
+            try:
+                st.pdf(data, height=520)
+                shown = True
+            except Exception:  # noqa: BLE001 - 未装 streamlit-pdf 时退回 iframe 预览
+                shown = False
+        if not shown:
+            # 兜底：后端按 inline 返回 PDF，直接塞进 iframe，浏览器自带阅读器渲染
+            st.components.v1.iframe(f"{api.base_url}/talent/{candidate_id}/resume", height=520)
+        st.download_button(
+            "下载简历 PDF",
+            data,
+            file_name=resume.get("filename") or "resume.pdf",
+            mime="application/pdf",
+            width="stretch",
+        )
         return
 
-    st.info("这位候选人的原件还没入库（历史数据）。补传一次即可在库里长期保存。")
+    st.info("这位候选人的原件还没入库（历史数据）。补传一次即可长期保存。")
     uploaded = st.file_uploader("补传简历 PDF", type=["pdf"], key=f"resume-upload-{candidate_id}")
     if uploaded is not None and st.button("保存原件到数据库"):
         try:
@@ -163,7 +166,6 @@ def _render_resume(api: MatchApi, candidate_id: str, resume: dict | None) -> Non
 def _render_llm_review(detail: dict) -> None:
     score = detail.get("score") or {}
     report = detail.get("report_detail") or {}
-    section("LLM 评价")
 
     top = st.columns(3)
     top[0].metric("LLM 评分", _score(score.get("total_score")))
@@ -171,7 +173,7 @@ def _render_llm_review(detail: dict) -> None:
     top[2].metric("结论", RECOMMENDATION_TEXT.get(score.get("recommendation") or "", score.get("recommendation") or "—"))
 
     if not report:
-        st.warning("该候选人还没有正式匹配报告：先跑一次「智能匹配 → 召回 + 精判」，再审批出报告。")
+        st.warning("该候选人还没有正式匹配报告：先跑一次「匹配中心 → 执行匹配」，再审批出报告。")
         return
 
     stats = report.get("stats") or {}
@@ -198,7 +200,10 @@ def _render_llm_review(detail: dict) -> None:
             quote_text = ""
             if evidences:
                 first = evidences[0]
-                quote_text = f'证据：{short(first.get("quote"), 120)}（{first.get("chunk_id")} · 偏移 {first.get("start_offset")}–{first.get("end_offset")}）'
+                quote_text = (
+                    f'证据：{short(first.get("quote"), 120)}'
+                    f'（{first.get("chunk_id")} · 偏移 {first.get("start_offset")}–{first.get("end_offset")}）'
+                )
             verdict_row(
                 item.get("verdict"),
                 str(item.get("requirement_id") or ""),
@@ -209,7 +214,7 @@ def _render_llm_review(detail: dict) -> None:
 
 
 def _render_detail(api: MatchApi, candidate_id: str) -> None:
-    if st.button("‹ 返回人才库"):
+    if st.button("← 返回人才库", key="talent-back"):
         st.session_state.pop("talent_cid", None)
         st.rerun()
 
@@ -229,23 +234,29 @@ def _render_detail(api: MatchApi, candidate_id: str) -> None:
             candidate.get("city") or "",
             years_text,
             candidate.get("education") or "",
-            candidate.get("employment_type") or "",
         )
         if part
     )
-    tags = [(candidate.get("employment_type") or "类型未填", "info"), (candidate.get("gender") or "性别未填", "idle")]
+    tags = [
+        ((detail.get("score") or {}).get("job_title") or "未投递", "info"),
+        (candidate.get("employment_type") or "类型未填", "idle"),
+        (candidate.get("gender") or "性别未填", "idle"),
+    ]
     detail_head(candidate.get("name") or "未解析姓名", meta, tags)
 
     left, right = st.columns([1.55, 1])
     with left:
+        section("LLM 评价")
         _render_llm_review(detail)
     with right:
+        section("人工备注")
         _render_note(api, candidate_id, detail.get("note") or {})
+        section("简历原件")
         _render_resume(api, candidate_id, detail.get("resume"))
 
     if candidate.get("skills"):
         section("技能标签")
-        chips([(skill, "idle") for skill in candidate["skills"][:16]])
+        chips([(short(skill, 24), "info") for skill in candidate["skills"][:16]])
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
@@ -261,7 +272,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
         return
 
     rows = payload.get("candidates") or []
-    page_head("人才库", "按姓名首字母排序；点任意一行进入人才详情，可看 LLM 评价、写备注、查简历原件。")
+    page_head("人才库", f"共 {len(rows)} 人 · 左侧字母索引，卡片点「详情」看 LLM 评价与简历原件")
 
     if payload.get("warning"):
         st.warning(payload["warning"])
@@ -282,19 +293,14 @@ def render(api: MatchApi, config: WebConfig) -> None:
         st.info("人才库为空：先去「简历入库」上传 PDF，或跑一次补档脚本 scripts/backfill_talent.py。")
         return
 
-    initials = [group["initial"] for group in payload.get("groups") or []]
-    picked_letter = st.radio(
-        "按首字母筛选",
-        ["全部"] + initials,
-        horizontal=True,
-        label_visibility="collapsed",
-        key="talent-initial",
-    )
-    view = rows if picked_letter == "全部" else [row for row in rows if row.get("initial") == picked_letter]
-
-    picked = _table(view)
-    if picked:
-        st.session_state["talent_cid"] = picked
-        st.rerun()
-
-    st.caption(f"共 {len(view)} 人")
+    job_titles: list[str] = []
+    for row in rows:
+        title = row.get("job_title") or "未投递"
+        if title not in job_titles:
+            job_titles.append(title)
+    tabs = ["全部"] + job_titles[:5]
+    tab_objects = st.tabs(tabs)
+    for index, name in enumerate(tabs):
+        with tab_objects[index]:
+            subset = rows if name == "全部" else [row for row in rows if (row.get("job_title") or "未投递") == name]
+            _directory(subset, prefix=f"tab{index}")

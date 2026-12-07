@@ -1,8 +1,46 @@
-# 前端视觉规范（P6.6 · 浅灰工作台风格）
+# 前端视觉规范（P5-V2 · 蓝灰工作台风格）
 
-> **P6.6 起以本节为准**：页面底色浅灰、字体统一微软雅黑、信息密度优先，参照 BOSS 直聘的岗位/人才库信息结构。
-> 下文「P5 · 学术机构风格」章节保留为老基线说明：`global.css` 里的老令牌仍存在，
-> 但已被 `assets/css/app.css` 用 `--paper: var(--bg)` 之类重映射到新色板，所以老组件的米黄/衬线不会漏出来。
+> **P5-V2 起以本节为准**：极浅冷灰底、科技蓝强调、深蓝灰侧栏、卡片化布局，参照 BOSS 直聘的信息架构。
+> 下文「P6.6 浅灰工作台」「P5 学术机构风格」两节保留为演进记录：老令牌仍在 `global.css` 里，
+> 但已被 `app.css` 重映射、`streamlit_custom.css` 硬覆盖，所以米黄/宋体/大红/亮绿不会漏到界面上。
+
+## 0. P5-V2 覆盖层（当前）
+
+### 0.1 色板
+
+| 令牌 | 取值 | 用途 |
+| --- | --- | --- |
+| `--v2-bg` / `--bg` | `#F8FAFC` | 页面极浅冷灰底 |
+| `--v2-surface` | `#FFFFFF` | 卡片纯白（st.container / st.expander / 卡片行） |
+| `--v2-line` | `#E2E8F0` | 1px 浅蓝灰边框，圆角 12px + 柔和阴影 |
+| `--v2-ink` / `--v2-ink-2` / `--v2-ink-3` | `#0F172A` / `#475569` / `#94A3B8` | 正文 / 次级 / 说明 |
+| `--v2-blue` / `--v2-blue-dark` / `--v2-blue-weak` | `#2563EB` / `#1D4ED8` / `#EFF6FF` | 唯一强调色：选中态、主按钮、进度条、技能标签 |
+| `--v2-side` / `--v2-side-hover` | `#0F172A` / `#1E293B` | 深蓝灰侧栏底 / 悬停底 |
+
+Streamlit 主题同步为 `primaryColor=#2563EB`、`backgroundColor=#F8FAFC`、`secondaryBackgroundColor=#FFFFFF`、`textColor=#0F172A`。
+**禁止**大红色与亮绿色作强调色；语义色（MET / 风险 / 告警）只允许降饱和的深绿、琥珀、砖红。
+
+### 0.2 结构与组件
+
+| 组件 | 实现 | 规则 |
+| --- | --- | --- |
+| 侧栏 | 5 个 `st.button`（key `nav-jobs/talent/resume/match/settings`） | 深蓝灰底；图标是 `::before` 的 SVG mask；悬停说明是 `::after` 气泡；选中态 `type="primary"` 蓝底加粗；底部固定「后端在线 vX」 |
+| 岗位卡片 | `[class*="st-key-jobcard"]` + `.atm-jobcard` | 岗位名大字 + 薪资蓝字 + 浅灰元信息 + 浅蓝标签；hover 边框变蓝、阴影加深 |
+| 岗位详情 | `active_job_id` 路由 | 顶部「← 返回岗位列表」清状态；右侧「用这个 JD 开始匹配」 |
+| 人才库 | `st.tabs` 按岗位 + `columns([1, 8])` | 左列 A-Z 索引（只列有数据的字母）；右列 `.atm-alpha` 巨大浅灰字母分隔 + `.atm-contact` 卡片 |
+| 人物卡片 | `.atm-contact` | 圆形首字母头像 + 姓名/投递岗位 + 匹配度进度条 + 右侧大字 LLM 评分（未评分浅灰） |
+| 二级导航 | 主区 `st.radio(horizontal)` + `.block-container [data-testid="stRadio"]` 覆盖 | 匹配中心（执行匹配/候选结果/报告审批）、评测与设置（评测/设置）只渲染当前子页 |
+| 容器卡片化 | `[data-testid="stVerticalBlockBorderWrapper"]` / `[data-testid="stExpander"] details` | 纯白底、1px `#E2E8F0`、12px 圆角、`--v2-shadow` |
+| 去原生装饰 | `[data-testid="stDecoration"]`、`.atm-hero::after`、`.atm-hero--image` | 顶部渐变条、hero 粉红光斑、红粉底图全部隐藏 |
+
+### 0.3 样式三层与加载顺序
+
+`assets/css/global.css`（老组件基线）→ `assets/css/app.css`（工作台令牌层）→ `assets/css/streamlit_custom.css`（硬覆盖层，最后加载）。
+`app/web/components.py::load_css()` 按此顺序拼接；改 CSS 后必须重启 Streamlit 进程（`load_css` 有 `lru_cache`）。
+
+---
+
+# 附：历史规范（P6.6 浅灰工作台）
 
 ## 0. P6.6 覆盖层（新）
 

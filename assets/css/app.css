@@ -7,27 +7,28 @@
  */
 
 :root {
-  /* 新色板：浅灰底 + 深青主色（对齐 BOSS 直聘的信息密度与配色语气） */
-  --bg: #F5F6F7;
+  /* P5-V2 蓝灰版：极浅冷灰底 + 科技蓝主色 + 深蓝灰侧栏（对齐 BOSS 直聘的信息密度） */
+  --bg: #F8FAFC;
   --surface: #FFFFFF;
-  --surface-2: #FAFAFB;
-  --line: #E9EAEE;
-  --line-strong: #DCDFE6;
-  --text: #1F2329;
-  --text-2: #646A73;
-  --text-3: #8F959E;
-  --primary: #00B6AD;
-  --primary-dark: #009E96;
-  --primary-weak: #E6F8F7;
-  --ok: #00A870;
-  --ok-weak: #E8F7F0;
-  --warn: #ED7B2F;
-  --warn-weak: #FFF3E9;
-  --bad: #E34D59;
-  --bad-weak: #FDECEE;
-  --side: #0E2B2A;
-  --side-2: #123634;
-  --side-text: #D7E3E2;
+  --surface-2: #F1F5F9;
+  --line: #E2E8F0;
+  --line-strong: #CBD5E1;
+  --text: #0F172A;
+  --text-2: #475569;
+  --text-3: #94A3B8;
+  --primary: #2563EB;
+  --primary-dark: #1D4ED8;
+  --primary-weak: #EFF6FF;
+  /* 语义色一律降饱和：不用大红色/亮绿色，全部让位给科技蓝 */
+  --ok: #15803D;
+  --ok-weak: #ECFDF3;
+  --warn: #B45309;
+  --warn-weak: #FFF7ED;
+  --bad: #B91C1C;
+  --bad-weak: #FEF2F2;
+  --side: #0F172A;
+  --side-2: #1E293B;
+  --side-text: #E2E8F0;
 
   /* 旧 token 重映射：老组件的 var(--paper)/var(--navy) 直接跟着换色 */
   --paper: var(--bg);
@@ -142,7 +143,7 @@ section[data-testid="stSidebar"] label[data-testid="stRadioOption"] p {
   margin: 0;
 }
 section[data-testid="stSidebar"] div[data-selected="true"] > label[data-testid="stRadioOption"] {
-  background: rgba(0, 182, 173, .18);
+  background: rgba(37, 99, 235, .22);
   box-shadow: inset 3px 0 0 var(--primary);
 }
 section[data-testid="stSidebar"] div[data-selected="true"] p {
@@ -153,11 +154,11 @@ section[data-testid="stSidebar"] div[data-selected="true"] p {
 .atm-brand__mark {
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; border-radius: 7px; margin-right: 8px;
-  background: var(--primary); color: #052B2A; font-weight: 700; font-size: .8rem;
+  background: var(--primary); color: #FFFFFF; font-weight: 700; font-size: .8rem;
 }
 .atm-brand__name { font-size: 1rem; font-weight: 700; color: #FFFFFF; }
-.atm-brand__sub { margin-top: 4px; font-size: .72rem; color: rgba(215, 227, 226, .62); }
-.atm-side-status { margin-top: 14px; font-size: .76rem; color: rgba(215, 227, 226, .72); }
+.atm-brand__sub { margin-top: 4px; font-size: .72rem; color: rgba(226, 232, 240, .62); }
+.atm-side-status { margin-top: 14px; font-size: .76rem; color: rgba(226, 232, 240, .72); }
 .atm-side-status__dot {
   display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
   background: var(--ok);

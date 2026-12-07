@@ -44,12 +44,16 @@ flowchart TD
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/01-jobs.webp" alt="岗位管理列表"><br><sub><b>岗位管理（首页）</b>：行式岗位卡，标题 + 城市/年限/学历 + 技能标签 + 报告数；点开即 JD 二级页</sub></td>
-    <td width="50%"><img src="docs/screenshots/02-talent.webp" alt="人才库表格"><br><sub><b>人才库</b>：按姓名首字母排序，六列固定为 姓名 / 投递岗位 / 校招社招 / 性别 / LLM 评分 / 匹配度</sub></td>
+    <td width="50%"><img src="docs/screenshots/01-jobs.webp" alt="岗位管理列表"><br><sub><b>岗位管理（首页）</b>：岗位卡片，岗位名 + 薪资 + 年限/学历 + 浅蓝技能标签；点「查看 JD 详情」进独立二级页</sub></td>
+    <td width="50%"><img src="docs/screenshots/02-job-detail.webp" alt="岗位 JD 二级页"><br><sub><b>岗位 JD（二级页）</b>：顶部「← 返回岗位列表」，左侧 JD 原文、右侧岗位信息与「用这个 JD 开始匹配」</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/03-match.webp" alt="智能匹配"><br><sub><b>智能匹配</b>：JD 原文进，解析 → 入库 → 多路召回；技术细节收进 tooltip，不堆正文</sub></td>
-    <td width="50%"><img src="docs/screenshots/04-settings.webp" alt="设置与技术栈"><br><sub><b>设置（末页）</b>：链路状态、向量集合、LLM/Embedding 开关与技术栈统一收在这里</sub></td>
+    <td width="50%"><img src="docs/screenshots/03-talent.webp" alt="人才库通讯录"><br><sub><b>人才库</b>：通讯录式浏览——左侧 A-Z 索引，卡片含首字母头像、投递岗位、匹配度进度条与大字 LLM 评分</sub></td>
+    <td width="50%"><img src="docs/screenshots/04-talent-detail.webp" alt="人才详情"><br><sub><b>人才详情</b>：LLM 逐条判定与证据、人工备注、简历原件在线预览（PDF 存业务库）</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/05-match.webp" alt="匹配中心"><br><sub><b>匹配中心</b>：执行匹配 / 候选结果 / 报告审批三段收在一个入口，顶部横向切换</sub></td>
+    <td width="50%"><img src="docs/screenshots/06-settings.webp" alt="评测与设置"><br><sub><b>评测与设置（末页）</b>：离线评测指标、链路状态、向量集合与技术栈统一收在这里</sub></td>
   </tr>
 </table>
 
@@ -142,30 +146,31 @@ app/match/      多路召回 + RRF
 app/agent/      LangGraph 图、节点、prompt、SQLite checkpointer
 app/report/     weighted_average_v1 打分、报告存储
 app/talent/     人才库档案 / 简历原件 BLOB / 人工备注 + 列表装配
-app/web/        Streamlit 演示前端（岗位 / 人才库 / 智能匹配 / 评测 / 设置）
+app/web/        Streamlit 演示前端（岗位管理 / 人才库 / 简历入库 / 匹配中心 / 评测与设置）
 docs/           契约、ADR、api.md、architecture.md、evidence-rules.md、weights.md、observability.md
 scripts/        validate_contracts.py、run_evaluation.py、live_metrics.py、backfill_talent.py、capture_screenshots.py、gen_assets.py
-tests/          292 passed / 4 skipped（4 个为真实外部依赖集成测试）
+tests/          297 passed / 4 skipped（4 个为真实外部依赖集成测试）
 ```
 
-### 界面信息结构（P6.6 改造）
+### 界面信息结构（P5-V2 蓝灰版）
 
-- **信息分层**：首页只放业务（岗位列表 → JD 二级页）；人才库单独一页；技术栈与 LLM 配置挪到最后的「设置」。
-- **人才库列表**：姓名首字母排序，列固定为「姓名 / 投递岗位 / 校招或社招 / 性别 / LLM 评分 / 匹配度」；点击任一行进入详情，可看逐条判定与证据、写人工备注、在线看简历原件。
+- **五个入口**：侧栏只留「岗位管理 / 人才库 / 简历入库 / 匹配中心 / 评测与设置」；匹配中心内部再分「执行匹配 / 候选结果 / 报告审批」，评测与设置内部再分「评测 / 设置」，不再八个入口挤一排。
+- **岗位管理**：卡片列表（岗位名 + 薪资 + 年限/学历 + 浅蓝技能标签），点「查看 JD 详情」写 `active_job_id` 进独立二级页，顶部「← 返回岗位列表」清状态回列表；详情页可直接「用这个 JD 开始匹配」。
+- **人才库**：手机通讯录模式——按岗位切 tab，左侧 A-Z 索引（只列有数据的字母），右侧按首字母分组、卡片含圆形首字母头像 / 投递岗位 / 匹配度进度条 / 大字 LLM 评分（未评分显示浅灰「未评分」），整卡 hover 变蓝边加阴影；点「详情」看逐条判定与证据、写人工备注、在线看简历原件。
 - **简历原件存库**：PDF 以 BLOB 存在业务库 `resume_files` 表，`GET /talent/{candidate_id}/resume` 直接返回流；历史候选人可用 `scripts/backfill_talent.py` 补档或详情页补传。
-- **说明文字**：一律走悬停 tooltip（`.atm-tip`），不在正文堆小字；侧栏收起后留有热区，鼠标移入自动展开。
+- **视觉规范**：`#F8FAFC` 底 / `#FFFFFF` 卡片 / `#2563EB` 科技蓝强调 / `#0F172A` 深蓝灰侧栏，微软雅黑，12px 圆角 + 柔和阴影；不用米黄、不用宋体、不用大红与大亮绿。说明文字走 hover tooltip，不在正文堆小字。
 
 ## Known Limitations
 
 - **P2-06 判定准确率缺黄金集**：Requirement Verdict Accuracy 目前无法计算，报告里显式写"数据未接入"。人工标注 ≥100 条判定黄金集落地后，该指标会自动从"未接入"变成真值——因为读的是产物文件，不是写死的字符串。
 - **P5-10 时延未采集**：端到端 p50/p95 没有埋点，同样显示"数据未接入"；补上逐次耗时写入 `live_metrics_*.json` 后自动生效。
-- **4 个 skipped 是真实依赖用例**：2 个需 `RUN_QDRANT_INTEGRATION=1`（硬过滤下推、chunks 落库），2 个需 `RUN_LANGGRAPH_INTEGRATION=1`（sqlite checkpoint 落盘与恢复）；CI 只跑 mock，所以口径是 292 passed / 4 skipped。
+- **4 个 skipped 是真实依赖用例**：2 个需 `RUN_QDRANT_INTEGRATION=1`（硬过滤下推、chunks 落库），2 个需 `RUN_LANGGRAPH_INTEGRATION=1`（sqlite checkpoint 落盘与恢复）；CI 只跑 mock，所以口径是 297 passed / 4 skipped。
 - **Reject 只在前端留痕**：后端审批契约只有 `approve` / `re_evaluate`，没有 reject 分支。
 - **CPU embedding 慢**：bge-m3 跑 CPU，首次加载约 10s，单份简历入库 10–20s。
 
 ## 简历描述
 
-> 基于 FastAPI + Qdrant + LangGraph 的简历-JD 匹配系统：候选人 5 路 / 岗位 4 路命名向量分粒度召回，RRF 融合且硬过滤下推到向量库 Filter 层；LangGraph 有状态精判逐条产出 verdict，每条结论强制引用原文 chunk 与字符偏移；`evidence_verifier` 做 range→length→exact-match 三重复核，`verified=False` 的结论降级、不计分并打风险标记；Docker Compose 编排 Qdrant，集成测试与证据核验用例共 292 passed / 4 skipped，契约校验 0 ERROR / 0 WARN。
+> 基于 FastAPI + Qdrant + LangGraph 的简历-JD 匹配系统：候选人 5 路 / 岗位 4 路命名向量分粒度召回，RRF 融合且硬过滤下推到向量库 Filter 层；LangGraph 有状态精判逐条产出 verdict，每条结论强制引用原文 chunk 与字符偏移；`evidence_verifier` 做 range→length→exact-match 三重复核，`verified=False` 的结论降级、不计分并打风险标记；Docker Compose 编排 Qdrant，集成测试与证据核验用例共 297 passed / 4 skipped，契约校验 0 ERROR / 0 WARN。
 ## 文档索引
 
 `docs/architecture.md`（分层与数据流）· `docs/api.md`（端点与错误码）· `docs/evidence-rules.md`（证据规则）· `docs/weights.md`（权重与打分）· `docs/observability.md`（追踪与日志）· `docs/adr/`（设计取舍）· `docs/release-checklist.md`（发布验收）· `docs/demo.md`（演示脚本）

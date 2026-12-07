@@ -30,15 +30,36 @@ def test_global_css_keeps_component_selectors() -> None:
 
 
 def test_app_css_declares_light_gray_theme() -> None:
-    """P6.6：浅灰底 + 深青主色 + 微软雅黑，不再出现米黄与宋体。"""
+    """P5-V2：极浅冷灰底 + 科技蓝主色 + 深蓝灰文字，不再出现米黄与宋体。"""
     css = (PROJECT_ROOT / "assets" / "css" / "app.css").read_text(encoding="utf-8")
-    for token in ("#F5F6F7", "#00B6AD", "#1F2329", "Microsoft YaHei", "微软雅黑"):
+    for token in ("#F8FAFC", "#2563EB", "#0F172A", "Microsoft YaHei", "微软雅黑"):
         assert token in css, f"缺少设计令牌 {token}"
     for selector in (".atm-pagehead", ".atm-kpi", ".atm-jobrow", ".atm-table", ".atm-panel", ".atm-tip"):
         assert selector in css, f"缺少组件样式 {selector}"
     # 旧 token 必须被重映射，避免米黄从老组件漏出来
     assert "--paper: var(--bg)" in css and "--navy: var(--primary)" in css
     assert "font-family: var(--font-sans) !important" in css
+
+
+def test_custom_css_flattens_streamlit_chrome() -> None:
+    """硬覆盖层：去掉原生装饰条、容器卡片化、侧栏菜单与卡片一律科技蓝。"""
+    css = (PROJECT_ROOT / "assets" / "css" / "streamlit_custom.css").read_text(encoding="utf-8")
+    assert '[data-testid="stDecoration"] { display: none !important; }' in css
+    assert "#F8FAFC" in css and "#2563EB" in css and "#0F172A" in css
+    for selector in (
+        '[data-testid="stExpander"] details',
+        '[class*="st-key-jobcard"]',
+        '[class*="st-key-candcard"]',
+        ".atm-nav__item--on",
+        ".atm-alpha",
+        ".atm-contact__ava",
+        ".atm-side-foot__dot",
+    ):
+        assert selector in css, f"缺少样式 {selector}"
+    # 卡片必须有圆角 + 柔和阴影 + hover 变蓝边
+    assert "border-radius: var(--v2-r)" in css
+    assert "--v2-shadow:" in css and "box-shadow: var(--v2-shadow-hover)" in css
+    assert ".atm-section h3::before { display: none !important; }" in css
 
 
 def test_app_css_provides_tooltip_and_sidebar_hover() -> None:
@@ -53,19 +74,52 @@ def test_app_css_provides_tooltip_and_sidebar_hover() -> None:
 
 
 def test_theme_css_order_puts_app_css_last() -> None:
-    """两层样式必须 global.css 在前、app.css 在后，覆盖才生效。"""
+    """三层样式顺序：global → app → streamlit_custom，覆盖才生效。"""
     css = components.load_css()
-    assert css.index("--bg: #F5F6F7") > css.index("--paper")
+    assert css.index("--bg: #F8FAFC") > css.index("--paper")
     assert "Microsoft YaHei" in css
+    assert css.index('[data-testid="stDecoration"]') > css.index("--bg: #F8FAFC")
 
 
 def test_streamlit_theme_config_matches_palette() -> None:
     config = tomllib.loads((PROJECT_ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
     theme = config["theme"]
-    assert theme["primaryColor"] == "#00B6AD"
-    assert theme["backgroundColor"] == "#F5F6F7"
+    assert theme["primaryColor"] == "#2563EB"
+    assert theme["backgroundColor"] == "#F8FAFC"
     assert theme["secondaryBackgroundColor"] == "#FFFFFF"
-    assert theme["textColor"] == "#1F2329"
+    assert theme["textColor"] == "#0F172A"
+
+
+def test_sidebar_nav_has_icons_and_hover_tips() -> None:
+    """侧栏 5 项菜单：图标是 SVG mask，悬停说明挂在 .st-key-nav-* 上，选中态用 primary 蓝底。"""
+    css = (PROJECT_ROOT / "assets" / "css" / "streamlit_custom.css").read_text(encoding="utf-8")
+    for key in ("jobs", "talent", "resume", "match", "settings"):
+        assert f'.st-key-nav-{key} button::before' in css, f"缺少 {key} 图标规则"
+    assert css.count("data:image/svg+xml,") == 10, "5 个图标 ×（-webkit-mask-image + mask-image）"
+    assert '.st-key-nav-jobs button:hover::after { content: "管理录入的岗位JD' in css
+    assert 'button[kind="primary"]' in css and "#2563EB" in css
+
+
+def test_job_card_shows_salary_and_skill_tags() -> None:
+    markup = components.job_card_html("高级后端工程师", "15-25K", "杭州 · 3 年+ · 本科", ["Python", "Qdrant"])
+    assert "atm-jobcard__title" in markup and "高级后端工程师" in markup
+    assert "atm-jobcard__salary" in markup and "15-25K" in markup
+    assert markup.count('class="atm-tag"') == 2
+
+
+def test_contact_card_handles_unscored_candidate() -> None:
+    scored = components.contact_card_html("张伟", "高级后端工程师", 96.0, 96.0, badge="校招")
+    assert "atm-contact__ava" in scored and "张" in scored
+    assert '<i style="width:96%">' in scored
+    assert "<b>96.0</b>" in scored and "匹配度 96%" in scored
+
+    blank = components.contact_card_html("王强", "未投递", None, None)
+    assert "未评分" in blank and "is-none" in blank
+    assert "atm-contact__bar" not in blank, "没有匹配度时不该画进度条"
+
+
+def test_alpha_divider_renders_letter() -> None:
+    assert '<div class="atm-alpha">A</div>' == components.alpha_html("A")
 
 
 # ---------- 2. 素材 ----------
