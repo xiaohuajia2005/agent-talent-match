@@ -66,7 +66,7 @@
 **文字描述（数据流）**
 
 ```
-Streamlit (8501)
+Streamlit (8502)
    │  HTTP：只调用既有接口
    ▼
 FastAPI (8080) ── 路由薄层 ──▶ IngestPipeline / RecallService / MatchAgentService / ReportService
@@ -166,12 +166,20 @@ Copy-Item .env.example .env
 # 自检：http://127.0.0.1:8080/healthz 应返回 mock_llm=false / mock_embedding=false
 ```
 
-### 4️⃣ Streamlit（演示面板，8501）
+### 4️⃣ Streamlit（演示面板，8502）
 
 ```powershell
-.\.venv\Scripts\python.exe -m streamlit run app/web/app.py --server.port 8501
-# 打开 http://127.0.0.1:8501
+.\run_web.ps1                    # 推荐：自动定位项目根、自动挑空闲端口、自动开浏览器
+# 或手动等价命令（必须在项目根执行）
+$env:PYTHONPATH = "$PWD"
+.\.venv\Scripts\python.exe -m streamlit run app/web/app.py --server.port 8502
+# 打开 http://127.0.0.1:8502
 ```
+
+> **两个坑**：目录名里的连字符是非断字连字符 `‑`（U+2011），手输成普通 `-` 会找不到路径，
+> PowerShell 的 `cd` 失败后不会中断后续命令，表现为"命令跑完但页面空白"——这也是 `run_web.ps1`
+> 存在的理由。另外 `app/`、`app/web/` 下必须各有一个 `__init__.py`（仓库已自带），否则
+> `import app.web` 会失败。
 
 首页三张状态卡（FastAPI / Qdrant / Ollama）全绿即可开始演示；不全绿时按页面提示排查。
 

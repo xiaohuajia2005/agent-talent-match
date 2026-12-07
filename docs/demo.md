@@ -18,8 +18,9 @@ curl.exe -s http://127.0.0.1:6333/healthz    # healthz check passed
 # 3) FastAPI
 curl.exe -s http://127.0.0.1:8080/healthz    # mock_llm=false / mock_embedding=false
 
-# 4) Streamlit
-start http://127.0.0.1:8501
+# 4) Streamlit（推荐用启动器，自动定位根目录/挑空闲端口）
+.\run_web.ps1
+start http://127.0.0.1:8502
 ```
 
 任一项不通过，先看本文末尾「常见问题」，不要继续往下走。
@@ -38,7 +39,7 @@ start http://127.0.0.1:8501
 ## 2. 建集合 + 写入数据
 
 ```powershell
-Set-Location C:\Users\qianzhou\Desktop\atm
+Set-Location <项目根>   # 例如 C:\Users\qianzhou\Desktop\agent‑talent‑match（连字符是 U+2011，建议直接从 \run_web.ps1 所在目录打开终端）
 
 # 2.1 集合、payload 索引（幂等）
 .\.venv\Scripts\python.exe scripts\init_qdrant.py
@@ -183,6 +184,7 @@ micro : TP=1 FP=1 FN=0    Recall=1.0000       Precision=0.5000  F1=0.6667
 | `QDRANT_UNAVAILABLE` 503 | Qdrant 没起 | 起 `qdrant.exe` 或 `docker compose up -d` |
 | `EMBEDDING_DIM_MISMATCH` | 模型不是 1024 维 | 换回 bge-m3，或重建集合 |
 | 报告 404 | 还没 approve | 先审批，再按 `report_id` 查 |
+| 浏览器打开 8502 是**空白页**、顶部一直「Running...」 | 多半是启动命令没在项目根执行（目录名连字符是 U+2011，手输成 `-` 会让 `cd` 静默失败），或 `app/web` 目录遮蔽了 `app` 包 | 直接用 `.\run_web.ps1`；若手跑，确认终端提示符在项目根，且 `app/`、`app/web/` 下各有 `__init__.py`（仓库已自带）。已修复过 `'app' is not a package` 遮蔽 bug，见 `tests/test_web_entrypoint_import.py` |
 
 ## 9. 重置演示环境
 

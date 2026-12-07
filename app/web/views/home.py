@@ -143,6 +143,6 @@ LLM 逐条判定岗位要求是否被证据支撑 → 人工审批闸门 → 落
 1. `qdrant.exe`（本机 6333）
 2. `ollama serve`（本机 11434，已 pull bge-m3）
 3. `uvicorn app.main:app --port 8080`（真实模式：`MOCK_LLM=false`、`MOCK_EMBEDDING=false`）
-4. `streamlit run app/web/app.py --server.port 8501`
+4. `.\run_web.ps1`（等价于 `streamlit run app/web/app.py --server.port 8502`）
         """
     )

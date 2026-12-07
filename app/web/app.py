@@ -11,8 +11,16 @@ from pathlib import Path
 import streamlit as st
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:  # 允许直接 `streamlit run app/web/app.py`
-    sys.path.insert(0, str(PROJECT_ROOT))
+SCRIPT_DIR = Path(__file__).resolve().parent
+
+# `streamlit run app/web/app.py` 会把脚本所在目录插到 sys.path 最前，而该目录里有同名
+# app.py，会让 `import app` 解析成单文件模块，报 "'app' is not a package"。
+# 这里做一次确定性修正：项目根置顶 + 摘掉脚本目录，保证 `app` 始终解析为包。
+_root, _script_dir = str(PROJECT_ROOT), str(SCRIPT_DIR)
+sys.path[:] = [p for p in sys.path if p not in (_root, _script_dir)]
+sys.path.insert(0, _root)
+if "app" in sys.modules and not hasattr(sys.modules["app"], "__path__"):
+    del sys.modules["app"]  # 兜底：清掉可能已被误解析的 `app` 模块
 
 from app.web.api_client import ApiError, MatchApi  # noqa: E402
 from app.web.config import WebConfig  # noqa: E402
