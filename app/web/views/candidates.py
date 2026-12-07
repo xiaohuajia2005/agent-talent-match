@@ -72,10 +72,12 @@ def _render_card(item: dict, draft: dict | None, scored: dict | None, req_texts:
                   ([("需人工复核", "warn")] if (draft or scored or {}).get("needs_manual_check") else []))
 
         with mid:
+            # 先算出年限文案：避免在单引号 f-string 里再嵌套同引号 f-string（Python 3.11 会 SyntaxError）
+            years_text = "年限未知" if meta["years"] is None else f"{meta['years']:.0f} 年"
             st.markdown(
                 f'<div class="atm-card-title">#{item.get("rank")} {mask_id(cid)}</div>'
                 f'<div class="atm-hint">{meta["city"]} · '
-                f'{"年限未知" if meta["years"] is None else f"{meta['years']:.0f} 年"} · RRF {item.get("rrf_score", 0):.4f}</div>'
+                f'{years_text} · RRF {item.get("rrf_score", 0):.4f}</div>'
                 f'<div class="atm-line" style="margin-top:8px">{meta["skills"]}</div>',
                 unsafe_allow_html=True,
             )
