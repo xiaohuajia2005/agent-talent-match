@@ -290,3 +290,50 @@ class MatchApi:
 
     def reports(self, job_id: str, limit: int = 20) -> dict[str, Any]:
         return self._request("GET", "/match/reports", params={"job_id": job_id, "limit": limit})
+    # ---------- 岗位目录 / 人才库（UI 改造新增，只读 + 人工备注）----------
+    def jobs(self) -> dict[str, Any]:
+        """岗位目录：首页岗位列表用。"""
+        return self._request("GET", "/jobs")
+
+    def job(self, job_id: str) -> dict[str, Any]:
+        """单个岗位 + JD 原文：岗位二级页用。"""
+        return self._request("GET", f"/jobs/{job_id}")
+
+    def talent(self) -> dict[str, Any]:
+        """人才库列表（姓名首字母排序，含评分与匹配度）。"""
+        return self._request("GET", "/talent")
+
+    def talent_detail(self, candidate_id: str) -> dict[str, Any]:
+        """人才详情：LLM 判定明细 + 人工备注 + 简历原件元信息。"""
+        return self._request("GET", f"/talent/{candidate_id}")
+
+    def save_note(self, candidate_id: str, note: str) -> dict[str, Any]:
+        """写入人工备注（一人一条，覆盖式）。"""
+        return self._request("PUT", f"/talent/{candidate_id}/note", json={"note": note})
+
+    def upload_resume(self, candidate_id: str, filename: str, content: bytes) -> dict[str, Any]:
+        """补传简历原件：只存原始字节，不重新解析。"""
+        files = {"file": (filename, content, "application/pdf")}
+        return self._request("POST", f"/talent/{candidate_id}/resume", files=files)
+
+    def resume_bytes(self, candidate_id: str) -> bytes:
+        """读取简历原件字节（供 st.pdf 在线预览）。"""
+        url = self._url(f"/talent/{candidate_id}/resume")
+        try:
+            resp = self._session.get(url, timeout=self.timeout)
+        except requests.RequestException as exc:
+            raise ApiError(f"下载简历原件失败：{exc}", url=url) from exc
+        if resp.status_code >= 400:
+            try:
+                payload = resp.json()
+            except ValueError:
+                payload = {}
+            error = (payload or {}).get("error") or {}
+            raise ApiError(
+                error.get("message") or f"HTTP {resp.status_code}",
+                status_code=resp.status_code,
+                code=error.get("code"),
+                hint=_ERROR_HINTS.get(error.get("code") or ""),
+                url=url,
+            )
+        return resp.content

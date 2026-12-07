@@ -1,0 +1,138 @@
+"""设置（末页）：技术栈、LLM/Embedding 配置、链路状态与连接设置。
+
+首页只放业务信息，运维与配置类内容统一收在这里。
+"""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from app.web.api_client import ApiError, MatchApi
+from app.web.components import chips, kpis, page_head, panel_html, section
+from app.web.config import WebConfig
+
+STACK = (
+    ("FastAPI", "HTTP 契约层，SQLModel/Pydantic 校验"),
+    ("Qdrant", "多路命名向量召回 + 硬过滤下推"),
+    ("LangGraph", "有状态 Agent 与 HITL 审批闸门"),
+    ("bge-m3 / Ollama", "1024 维 embedding，本地推理"),
+    ("Streamlit", "演示前端（本页面所在进程）"),
+    ("pytest + GitHub Actions", "契约、单测与 CI 门禁"),
+)
+
+
+def _status_line(ok: bool, text: str, detail: str = "") -> str:
+    tone = "var(--ok)" if ok else "var(--bad)"
+    detail_html = f'<span class="atm-hint"> · {detail}</span>' if detail else ""
+    return f'<div class="atm-line"><span class="atm-dot" style="background:{tone}"></span>{text}{detail_html}</div>'
+
+
+def render(api: MatchApi, config: WebConfig) -> None:
+    page_head("设置", "技术栈、模型配置与链路诊断；首页不再堆配置信息。")
+
+    # ---------- 链路状态 ----------
+    section("链路状态")
+    health = None
+    try:
+        health = api.healthz()
+    except ApiError as exc:
+        st.error(exc.user_text())
+
+    lines = [_status_line(bool(health), "FastAPI" + (f" · v{health.get('version')}" if health else ""), "" if health else "离线")]
+    try:
+        summary = api.qdrant_summary()
+        collections = summary.get("collections") or {}
+        lines.append(_status_line(True, "Qdrant", f"{len(collections)} 个集合"))
+    except ApiError as exc:
+        lines.append(_status_line(False, "Qdrant", exc.message[:60]))
+        collections = []
+
+    try:
+        ollama = api.ollama_status()
+        model = ollama.get("model") or config.embedding_model or "bge-m3"
+        installed = "已安装" if ollama.get("installed") else "未安装"
+        lines.append(_status_line(bool(ollama.get("ok")), "Ollama / Embedding", f"{model} · {installed}"))
+    except ApiError as exc:
+        lines.append(_status_line(False, "Ollama / Embedding", exc.message[:60]))
+
+    st.markdown(panel_html("", "".join(lines)), unsafe_allow_html=True)
+
+    if collections:
+        rows = "".join(
+            f'<div class="atm-line">{name} · {points} 点</div>'
+            for name, points in collections.items()
+        )
+        st.markdown(panel_html("向量集合", rows), unsafe_allow_html=True)
+
+    # ---------- 模型配置 ----------
+    section("LLM / Embedding 配置")
+    left, right = st.columns(2)
+    with left:
+        mock_llm = "是" if (health or {}).get("mock_llm") else "否"
+        mock_emb = "是" if (health or {}).get("mock_embedding") else "否"
+        st.markdown(
+            panel_html(
+                "模型开关",
+                f'<div class="atm-line">Mock LLM：{mock_llm}</div>'
+                f'<div class="atm-line">Mock Embedding：{mock_emb}</div>'
+                f'<div class="atm-line">Embedding 模型：{config.embedding_model}</div>',
+            ),
+            unsafe_allow_html=True,
+        )
+    with right:
+        kpis([(config.api_base_url.replace("http://", ""), "后端地址"), (config.api_timeout, "超时（秒）")])
+        st.caption("密钥只从 .env 读取，前端不显示、不落库；改配置请改 .env 后重启后端。")
+
+    # ---------- 技术栈 ----------
+    section("技术栈")
+    chips([(name, "info") for name, _desc in STACK])
+    st.markdown(
+        panel_html(
+            "",
+            "".join(
+                f'<div class="atm-line"><b>{name}</b> · {desc}</div>' for name, desc in STACK
+            ),
+        ),
+        unsafe_allow_html=True,
+    )
+
+    # ---------- 连接设置 ----------
+    section("连接与上下文")
+    api_base = st.text_input(
+        "FastAPI 地址",
+        value=st.session_state.get("api_base_url", config.api_base_url),
+        help="前端所有请求都打这个地址；改完立即生效。",
+    )
+    st.session_state["api_base_url"] = (api_base or "").rstrip("/") or config.api_base_url
+
+    col1, col2 = st.columns([1, 1])
+    with col1:
+        if st.button("恢复默认地址"):
+            st.session_state.pop("api_base_url", None)
+            st.rerun()
+    with col2:
+        if st.button("清空当前演示上下文"):
+            for key in [
+                "job_id",
+                "job_view",
+                "parsed_job",
+                "recall",
+                "thread_id",
+                "session",
+                "report",
+                "report_id",
+                "last_ingest",
+                "talent_cid",
+                "jd_text",
+            ]:
+                st.session_state.pop(key, None)
+            st.rerun()
+
+    with st.expander("启动顺序与常见故障"):
+        st.markdown(
+            "1. 启动 Ollama 并 `ollama pull bge-m3`\n"
+            "2. 启动 Qdrant（默认 127.0.0.1:6333）\n"
+            "3. `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`\n"
+            "4. `run_web.ps1` 或 `streamlit run app/web/app.py --server.port 8502`\n\n"
+            "链路红了优先看：`.env` 里的 QDRANT_URL / EMBEDDING_BASE_URL 是否与上面一致。"
+        )

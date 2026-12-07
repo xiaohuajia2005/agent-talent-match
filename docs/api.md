@@ -367,3 +367,66 @@ curl http://127.0.0.1:8000/match/sessions/thread-0001abcdef
 3. **`needs_manual_check`** → 会话 / 报告的布尔字段；为 true 时前端显示提示条，报告保留判定但打风险标记，人工审批仍需 approve 才能定稿。
 
 > 契约层（schema）与业务质量评测是两套机制：前者只保证"字段齐、类型对"，后者评价"判断对不对"。详见 README「评测指标定义」与 `docs/evidence-rules.md`。
+---
+
+## 7. 岗位目录与人才库（P6.6 新增，只读 + 人工备注）
+
+这组接口只服务演示前端的信息结构改造，**不参与打分**：分数与匹配度原样来自最近一次正式报告（`match_reports`）。
+
+### GET /jobs
+
+岗位目录（读 `jobs_v1` 集合去重后的结果，不读原文块）：
+
+```json
+{"jobs": [{"job_id": "job-live-0001", "title": "高级后端工程师（AI 应用方向）",
+           "city": "杭州", "years_experience": 3.0, "education": "BACHELOR、DOCTOR、MASTER",
+           "skills": ["Python"], "source_file": "samples/live/job-backend-0001.json",
+           "indexed_at": "2026-12-07T00:47:40.927995+00:00"}], "count": 2}
+```
+
+### GET /jobs/{job_id}
+
+岗位结构化字段 + 入库 JD 原文（`job.text`，按 `chunk_index` 拼接）。岗位不存在 → 404 `TALENT_NOT_FOUND`。
+
+### GET /talent
+
+人才库列表，按姓名首字母排序；顺带把 Qdrant 里已入库但本地档案缺失的候选人补进 `talent_profile`（幂等）。
+
+```json
+{"candidates": [{"candidate_id": "cand-5cfeab0456", "name": "张伟", "initial": "Z",
+                 "job_title": "高级后端工程师（AI 应用方向）", "employment_type": "社招",
+                 "gender": "—", "llm_score": 96.0, "match_pct": 100.0,
+                 "recommendation": "STRONG_MATCH", "note": "", "report_id": "rep-…"}],
+ "count": 3, "groups": [{"initial": "L", "count": 1}], "warning": ""}
+```
+
+口径：
+- `llm_score` = 最近一份报告里该候选人的 `total_score`；`match_pct` = `stats.coverage × 100`（命中要求占比）。
+- `job_title` 取岗位目录标题，岗位已下线时退回报告 `job_snapshot`；仍没有则显示「岗位已下线」/「未投递」。
+- `gender` 只在简历文本含「性别：男/女」时才有值，否则为 `—`（不推断、不编造）。
+- Qdrant 不可达时 `warning` 给出原因，列表退化为本地档案。
+
+### GET /talent/{candidate_id}
+
+```json
+{"candidate": {"candidate_id": "…", "name": "张伟", "skills": ["Python"]},
+ "score": {"report_id": "rep-…", "total_score": 96.0, "coverage": 1.0, "recommendation": "STRONG_MATCH"},
+ "report_detail": {"requirement_scores": [], "stats": {}, "risk_flags": []},
+ "note": {"note": "初筛通过", "updated_at": "2026-12-07T06:35:32+00:00"},
+ "resume": {"filename": "resume-cn-strong.pdf", "size_bytes": 60701, "sha256": "…"}}
+```
+
+### PUT /talent/{candidate_id}/note
+
+写入人工备注（一人一条，后写覆盖，最长 4000 字）：`{"note": "约一面"}`。
+
+### POST /talent/{candidate_id}/resume
+
+补传简历原件（multipart `file`），只存原始字节，**不重新解析、不重跑向量**。
+
+### GET /talent/{candidate_id}/resume
+
+直接从业务库 `resume_files` 的 BLOB 返回 PDF（`Content-Disposition: inline`）。未入库 → 404 `RESUME_NOT_FOUND`。
+
+> 存储位置：`talent_profile` / `resume_files` / `candidate_notes` 三张表与 `match_reports` 同库（默认 `data/app.sqlite`）。
+> 历史候选人可用 `python scripts/backfill_talent.py` 补档（按 `source_file` 匹配 `samples/` 下的同名 PDF）。

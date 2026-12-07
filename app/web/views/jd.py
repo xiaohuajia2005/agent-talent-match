@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
-from app.web.components import chips_html, empty_state, page, pill_html, section
+from app.web.components import chips_html, empty_state, kpis, page_head, section
 from app.web.config import WebConfig
 from app.web.display import recall_filter_line, safe_json, short
 from app.web.library import (
@@ -118,38 +118,27 @@ def _render_pool(profiles, aggregate) -> None:
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
-    page(
-        "JD 录入 & 人才库检索",
-        "上半部分看人才库存量，下半部分输入岗位描述：先把 JD 结构化，再去人才库里检索合适的人。",
-        "Step 2 · 检索",
-        step="recall",
-        done=("upload",),
-    )
+    page_head("智能匹配", "输入 JD → 解析 → 检索；岗位与人才分别在左侧「岗位管理」「人才库」。")
 
-    st.markdown(
-        f'<div class="atm-line">{pill_html("上传简历", "info")} = 新增入库；'
-        f'{pill_html("录入 JD", "warn")} = 在已入库的人才里按岗位要求检索。</div>',
-        unsafe_allow_html=True,
-    )
-
-    # ---------------- 人才库概览 ----------------
-    section("人才库概览", "存量简历的标签画像，用来判断检索结果是否符合预期。")
-    if st.button("刷新人才库", width="content"):
-        _load_profiles.clear()
-        st.rerun()
-
+    # 人才库存量只留四个指标，明细图表统一收在「人才库」页
     try:
         profiles = _load_profiles(config.qdrant_url, "candidates_v1")
         aggregate = aggregate_profiles(profiles)
-        _render_pool(profiles, aggregate)
+        kpis(
+            [
+                (aggregate["total"], "在库简历"),
+                (aggregate["avg_years"] if aggregate["avg_years"] is not None else "—", "平均年限"),
+                (len(aggregate["cities"]), "覆盖城市"),
+                (len(aggregate["skills"]), "技能标签"),
+            ]
+        )
     except TalentLibraryError as exc:
-        st.warning(f"{exc}；人才库面板暂不可用，可继续录入 JD 并召回。")
+        st.warning(f"{exc}；人才库指标暂不可用，可直接录入 JD 并召回。")
     except Exception as exc:  # noqa: BLE001 - 只读视图，任何异常都不该挡住主链路
         st.warning(f"人才库读取失败：{exc}")
 
     # ---------------- JD 录入 ----------------
-    st.divider()
-    section("录入岗位描述", "文本会先过 LLM 结构化（requirements + 硬过滤条件），再用于召回与精判。")
+    section("录入岗位描述")
 
     job_text = st.text_area(
         "岗位描述（JD 原文）",

@@ -20,6 +20,9 @@ langgraph-checkpoint-sqlite>=3.0,<4.0
 # P5 演示前端（可选，仅本地演示 / GitHub 展示用；后端运行不需要）
 # streamlit：单页 Demo（app/web/app.py）
 # requests：Demo 的 HTTP 客户端（app/web/api_client.py、scripts/web_smoke.py）
-streamlit>=1.40,<2.0
+# streamlit[pdf] 额外装 PDF 预览组件（人才详情页内嵌简历原件）
+streamlit[pdf]>=1.40,<2.0
 requests>=2.32,<3.0
-
+# P6.6 人才库（app/talent）：中文姓名取拼音首字母用于排序
+# 缺失时会退化为「#」分组（app/talent/roster.py:initial_of 有兜底），不阻断运行
+pypinyin>=0.53,<1.0

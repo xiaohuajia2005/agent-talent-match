@@ -50,3 +50,19 @@
 1. **`--live` 前置检查失败即硬退出（正向断言）**：故意把 Qdrant 停掉（或 `QDRANT_URL=http://127.0.0.1:6399`）跑一次 `RUN_EVALUATION=1 python scripts/run_evaluation.py --live --out <tmp>`，**必须**看到：非 0 退出码（`EXIT_PREFLIGHT=2`）、stderr 里点名"Qdrant 不可达"并给出 `docker compose up -d` / `init_qdrant.py` 的启动方式、且 `<tmp>` 目录不存在或为空。若仍然 exit 0 或写出全 0 报告，说明守卫回归，必须阻断发布。
 2. **样例黄金集此前不合约**（`responsibilities` / `claims` / `meta` / `basic.employment_type` / `hard_filters.degrees` 等必填字段缺失），已在本轮补齐，离线指标不变（macro R=0.6250 / P=0.3542 / F1=0.4250）。
 3. **数据坐标系**：`macro` 是逐 query 平均（4 条），`micro` 是全局 TP/FP/FN 汇总；对外讲指标时必须说明用的是哪一个，别混。
+## 六、前端界面自检（P6.6）
+
+改造后信息结构变了，发布前按这 5 条实测一遍（都在浏览器里点）：
+
+1. **侧栏可回**：点侧栏收起箭头，左侧留 10px 热区；鼠标移到屏幕最左缘，侧栏自动展开回 262px（不能「收起来就回不来」）。
+2. **首页只有岗位**：首页是岗位列表，点「选择岗位查看 JD 详情」进入 JD 二级页；技术栈 / LLM 配置只在「设置」页。
+3. **人才库六列**：列固定为 姓名 / 投递岗位 / 校招或社招 / 性别 / LLM 评分 / 匹配度，按姓名首字母分组排序；点行进入详情。
+4. **详情三件事**：能看到逐条判定 + 证据原文、能写并保存人工备注、能在线看简历原件（`GET /talent/{id}/resume` 走 BLOB）。
+5. **字体与配色**：全站微软雅黑、浅灰底；浏览器 DevTools 搜 `Noto Serif` 不应命中任何生效字体（老样式已被 `app.css` 覆盖）。
+
+补档与截图两条命令（可选）：
+
+```cmd
+.venv\Scripts\python.exe scripts\backfill_talent.py --dry-run
+.venv\Scripts\python.exe scripts\capture_screenshots.py --out docs/screenshots
+```

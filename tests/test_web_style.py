@@ -21,23 +21,51 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 # ---------- 1. 设计规范落地 ----------
-def test_global_css_declares_design_tokens() -> None:
+def test_global_css_keeps_component_selectors() -> None:
     css = (PROJECT_ROOT / "assets" / "css" / "global.css").read_text(encoding="utf-8")
-    for token in ("#0B3D91", "#C8102E", "#F6F2E9", "Noto Serif SC", "Noto Sans SC"):
-        assert token in css, f"缺少设计令牌 {token}"
     for selector in (".atm-hero", ".atm-steps", ".atm-card", ".atm-badge--met", ".atm-empty", ".atm-quality"):
         assert selector in css, f"缺少组件样式 {selector}"
     assert "mark" in css and "atm-mark" in css
-    assert "--r-md: 10px" in css and "--r-lg: 16px" in css
+    assert "--r-md: 10px" in css
+
+
+def test_app_css_declares_light_gray_theme() -> None:
+    """P6.6：浅灰底 + 深青主色 + 微软雅黑，不再出现米黄与宋体。"""
+    css = (PROJECT_ROOT / "assets" / "css" / "app.css").read_text(encoding="utf-8")
+    for token in ("#F5F6F7", "#00B6AD", "#1F2329", "Microsoft YaHei", "微软雅黑"):
+        assert token in css, f"缺少设计令牌 {token}"
+    for selector in (".atm-pagehead", ".atm-kpi", ".atm-jobrow", ".atm-table", ".atm-panel", ".atm-tip"):
+        assert selector in css, f"缺少组件样式 {selector}"
+    # 旧 token 必须被重映射，避免米黄从老组件漏出来
+    assert "--paper: var(--bg)" in css and "--navy: var(--primary)" in css
+    assert "font-family: var(--font-sans) !important" in css
+
+
+def test_app_css_provides_tooltip_and_sidebar_hover() -> None:
+    """说明文字走悬停气泡；侧栏收起后留热区可再次展开。"""
+    css = (PROJECT_ROOT / "assets" / "css" / "app.css").read_text(encoding="utf-8")
+    assert ".atm-tip[data-tip]::after" in css
+    assert ".atm-tip:hover::after" in css
+    # Streamlit 1.68 用 data-collapsed 标记收起态；旧版的 aria-expanded 也保留兜底
+    assert 'section[data-testid="stSidebar"][data-collapsed="true"]:hover' in css
+    assert 'section[data-testid="stSidebar"][aria-expanded="false"]:hover' in css
+    assert ".atm-side-hot" in css and ":has(.atm-side-hot:hover)" in css
+
+
+def test_theme_css_order_puts_app_css_last() -> None:
+    """两层样式必须 global.css 在前、app.css 在后，覆盖才生效。"""
+    css = components.load_css()
+    assert css.index("--bg: #F5F6F7") > css.index("--paper")
+    assert "Microsoft YaHei" in css
 
 
 def test_streamlit_theme_config_matches_palette() -> None:
     config = tomllib.loads((PROJECT_ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
     theme = config["theme"]
-    assert theme["primaryColor"] == "#0B3D91"
-    assert theme["backgroundColor"] == "#F6F2E9"
+    assert theme["primaryColor"] == "#00B6AD"
+    assert theme["backgroundColor"] == "#F5F6F7"
     assert theme["secondaryBackgroundColor"] == "#FFFFFF"
-    assert theme["textColor"] == "#14213D"
+    assert theme["textColor"] == "#1F2329"
 
 
 # ---------- 2. 素材 ----------

@@ -18,7 +18,9 @@ from typing import Any, Iterable, Sequence
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ASSET_DIR = PROJECT_ROOT / "assets" / "img"
-CSS_PATH = PROJECT_ROOT / "assets" / "css" / "global.css"
+CSS_DIR = PROJECT_ROOT / "assets" / "css"
+CSS_PATH = CSS_DIR / "global.css"
+APP_CSS_PATH = CSS_DIR / "app.css"
 
 # 步骤条：顺序固定，页面只需传 key
 STEPS: tuple[tuple[str, str, str], ...] = (
@@ -115,11 +117,16 @@ def asset_svg_inline(name: str) -> str:
 
 @lru_cache(maxsize=1)
 def load_css() -> str:
-    try:
-        text = CSS_PATH.read_text(encoding="utf-8")
-    except OSError:
-        return FALLBACK_CSS
-    return text if text.strip() else FALLBACK_CSS
+    """两层样式合并：global.css（组件基线）+ app.css（浅灰主题覆盖层）。"""
+    parts: list[str] = []
+    for path in (CSS_PATH, APP_CSS_PATH):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if text.strip():
+            parts.append(text)
+    return "\n".join(parts) if parts else FALLBACK_CSS
 
 
 # ---------- 基础片段 ----------
@@ -172,7 +179,7 @@ def hero_html(
 ) -> str:
     uri = asset_data_uri(hero_image) if hero_image else ""
     classes = "atm-hero" + (" atm-hero--image" if uri else "") + (" atm-hero--compact" if compact else "")
-    style = f' style="--atm-hero-img:url(&quot;{uri}&quot;)"' if uri else ""
+    style = f' style="--atm-hero-img:url({uri})"' if uri else ""
     parts = [f'<div class="{classes}"{style}>']
     if eyebrow:
         parts.append(f'<div class="atm-hero__eyebrow">{esc(eyebrow)}</div>')
@@ -302,7 +309,137 @@ def quality_html(items: Iterable[dict[str, Any]]) -> str:
     return '<div class="atm-quality">' + "".join(cells) + "</div>"
 
 
+# ---------- 界面层 v2：页头 / 指标 / 列表 / 徽标 / 悬停说明 ----------
+def tip_html(label: str, tip: str) -> str:
+    """带悬停说明的标签：替代正文小字，鼠标移上去才解释。"""
+    return (
+        f'<span class="atm-tip" data-tip="{esc(tip)}">'
+        f"<span>{esc(label)}</span><i class=\"atm-tip__icon\">?</i></span>"
+    )
+
+
+def page_head_html(title: str, sub: str = "", actions: str = "") -> str:
+    sub_html = f'<div class="atm-pagehead__sub">{esc(sub)}</div>' if sub else ""
+    actions_html = f'<div class="atm-pagehead__actions">{actions}</div>' if actions else ""
+    return (
+        '<div class="atm-pagehead">'
+        f"<div><h1>{esc(title)}</h1>{sub_html}</div>{actions_html}</div>"
+    )
+
+
+def kpis_html(items: Sequence[tuple[Any, str]]) -> str:
+    """一行指标卡：[(值, 标签), ...]。"""
+    cells = "".join(
+        f'<div class="atm-kpi"><div class="atm-kpi__value">{esc(value)}</div>'
+        f'<div class="atm-kpi__label">{esc(label)}</div></div>'
+        for value, label in items
+    )
+    return f'<div class="atm-kpis">{cells}</div>'
+
+
+def score_chip_html(value: Any) -> str:
+    """分数徽标：>=80 绿、60~80 橙、<60 红、无分数灰。"""
+    if value is None or value == "":
+        return '<span class="atm-score-chip atm-score-chip--none">待评</span>'
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return '<span class="atm-score-chip atm-score-chip--none">待评</span>'
+    tier = "high" if number >= 80 else ("mid" if number >= 60 else "low")
+    return f'<span class="atm-score-chip atm-score-chip--{tier}">{number:.1f}</span>'
+
+
+def jobrow_html(
+    title: str,
+    meta: str,
+    skills: str,
+    stats: Sequence[tuple[Any, str]],
+    state: str = "开放中",
+) -> str:
+    """岗位列表单行：左侧标题 + 元信息，右侧三列统计与状态。"""
+    stat_html = "".join(
+        f'<div class="atm-jobrow__stat"><b>{esc(value)}</b><span>{esc(label)}</span></div>'
+        for value, label in stats
+    )
+    return (
+        '<div class="atm-jobrow">'
+        "<div>"
+        f'<div class="atm-jobrow__title">{esc(title)}</div>'
+        f'<div class="atm-jobrow__meta">{esc(meta)}</div>'
+        f'<div class="atm-jobrow__skills">{esc(skills)}</div>'
+        "</div>"
+        f"{stat_html}"
+        f'<div class="atm-jobrow__state">{esc(state)}</div>'
+        "</div>"
+    )
+
+
+def detail_head_html(
+    name: str,
+    meta: str,
+    tags: Iterable[tuple[str, str]] = (),
+    right: str = "",
+) -> str:
+    tags_html = f'<div class="atm-detail-head__tags">{chips_html(list(tags))}</div>' if tags else ""
+    return (
+        '<div class="atm-detail-head">'
+        f'<div><div class="atm-detail-head__name">{esc(name)}</div>'
+        f'<div class="atm-detail-head__meta">{esc(meta)}</div>{tags_html}</div>'
+        f"<div>{right}</div>"
+        "</div>"
+    )
+
+
+def verdict_row_html(verdict: str, requirement_id: str, text: str, points: Any = None, quote: str = "") -> str:
+    points_html = f'<div class="atm-verdict-row__points">{esc(points)}</div>' if points is not None else "<div></div>"
+    quote_html_part = f'<div class="atm-verdict-row__quote">{esc(quote)}</div>' if quote else ""
+    return (
+        '<div class="atm-verdict-row">'
+        f"<div>{badge_html(verdict)}</div>"
+        f'<div><div class="atm-verdict-row__quote">{esc(text)}</div>'
+        f'<div class="atm-verdict-row__req">{esc(requirement_id)}</div>{quote_html_part}</div>'
+        f"{points_html}"
+        "</div>"
+    )
+
+
+def panel_html(title: str, body: str) -> str:
+    """白底面板：标题 + 任意 HTML 正文。"""
+    title_html = f'<div class="atm-panel__title">{esc(title)}</div>' if title else ""
+    return f'<div class="atm-panel">{title_html}{body}</div>'
+
+
 # ---------- Streamlit 薄封装 ----------
+def page_head(title: str, sub: str = "", actions: str = "") -> None:
+    import streamlit as st
+
+    st.markdown(page_head_html(title, sub, actions), unsafe_allow_html=True)
+
+
+def kpis(items: Sequence[tuple[Any, str]]) -> None:
+    import streamlit as st
+
+    st.markdown(kpis_html(items), unsafe_allow_html=True)
+
+
+def jobrow(title: str, meta: str, skills: str, stats: Sequence[tuple[Any, str]], state: str = "开放中") -> None:
+    import streamlit as st
+
+    st.markdown(jobrow_html(title, meta, skills, stats, state), unsafe_allow_html=True)
+
+
+def detail_head(name: str, meta: str, tags: Iterable[tuple[str, str]] = (), right: str = "") -> None:
+    import streamlit as st
+
+    st.markdown(detail_head_html(name, meta, tags, right), unsafe_allow_html=True)
+
+
+def verdict_row(verdict: str, requirement_id: str, text: str, points: Any = None, quote: str = "") -> None:
+    import streamlit as st
+
+    st.markdown(verdict_row_html(verdict, requirement_id, text, points, quote), unsafe_allow_html=True)
+
+
 def inject_theme() -> None:
     """注入全局样式 + 素材变量（hero 图 / 分区装饰）。只此一处。"""
     import streamlit as st
@@ -312,9 +449,9 @@ def inject_theme() -> None:
     hero = asset_data_uri("hero-bg.webp")
     root = ":root{"
     if accent:
-        root += f"--atm-section-accent:url(&quot;{accent}&quot;);"
+        root += f"--atm-section-accent:url('{accent}');"
     if hero:
-        root += f"--atm-hero-img:url(&quot;{hero}&quot;);"
+        root += f"--atm-hero-img:url('{hero}');"
     root += "}"
     st.markdown(f"<style>{root}\n{css}</style>", unsafe_allow_html=True)
 

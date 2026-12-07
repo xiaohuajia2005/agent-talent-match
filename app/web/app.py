@@ -1,6 +1,10 @@
-"""P5 演示前端入口：`streamlit run app/web/app.py --server.port 8502`（或 `.\run_web.ps1`）。
+"""P5/P6 演示前端入口：`streamlit run app/web/app.py --server.port 8502`（或 `.\\run_web.ps1`）。
 
-单页 + 侧边栏导航；所有业务动作都打 FastAPI 既有接口，展示逻辑在 app/web/views/。
+信息结构（P6.6 改造）：
+- 首页 = 岗位管理（岗位列表 → 岗位 JD 二级页）；
+- 人才库 = 按姓名首字母排序的人才表，点进去看 LLM 评价 / 人工备注 / 简历原件；
+- 技术栈与 LLM 配置从首页挪到最后（设置页）；
+- 侧栏收起后留热区，鼠标移入自动展开，不会「收起来就回不来」。
 """
 
 from __future__ import annotations
@@ -25,100 +29,82 @@ if "app" in sys.modules and not hasattr(sys.modules["app"], "__path__"):
 from app.web.api_client import ApiError, MatchApi  # noqa: E402
 from app.web.components import inject_theme  # noqa: E402
 from app.web.config import WebConfig  # noqa: E402
-from app.web.views import candidates, evaluation, home, jd, report, resume  # noqa: E402
+from app.web.views import (  # noqa: E402
+    candidates,
+    evaluation,
+    jobs,
+    report,
+    resume,
+    settings,
+    talent,
+    jd,
+)
 
 PAGES = {
-    "首页介绍": home.render,
-    "简历上传": resume.render,
-    "JD 录入 & 人才库检索": jd.render,
-    "候选结果列表": candidates.render,
-    "匹配报告与人工审批": report.render,
-    "评测面板": evaluation.render,
+    "岗位管理": jobs.render,
+    "人才库": talent.render,
+    "简历入库": resume.render,
+    "智能匹配": jd.render,
+    "匹配结果": candidates.render,
+    "报告与审批": report.render,
+    "评测": evaluation.render,
+    "设置": settings.render,
 }
 
 # 旧会话里可能残留老页面名，做个别名，避免 KeyError
 _ALIASES = {
-    "首页": "首页介绍",
-    "JD 录入与召回": "JD 录入 & 人才库检索",
-    "候选人列表": "候选结果列表",
-    "报告与审批": "匹配报告与人工审批",
+    "首页": "岗位管理",
+    "首页介绍": "岗位管理",
+    "JD 录入与召回": "智能匹配",
+    "JD 录入 & 人才库检索": "智能匹配",
+    "候选人列表": "匹配结果",
+    "候选结果列表": "匹配结果",
+    "报告与审批": "报告与审批",
+    "匹配报告与人工审批": "报告与审批",
+    "评测面板": "评测",
 }
 
 
 def _sidebar(api_base_default: str) -> tuple[str, str]:
     with st.sidebar:
         st.markdown(
-            '<div style="font-family:\'Noto Serif SC\',\'Songti SC\',serif;font-weight:700;'
-            'font-size:1.06rem;color:#0B3D91;letter-spacing:.01em">AI 人才匹配 Agent</div>'
-            '<div style="color:#6B7280;font-size:.76rem;margin:4px 0 4px;letter-spacing:.06em">'
-            "RESUME · JD · EXPLAINABLE MATCH</div>"
-            '<div style="height:2px;width:36px;background:#C8102E;border-radius:2px;margin:0 0 18px"></div>',
+            '<div class="atm-brand">'
+            '<div><span class="atm-brand__mark">AI</span>'
+            '<span class="atm-brand__name">人才匹配</span></div>'
+            '<div class="atm-brand__sub">简历 · JD · 可解释匹配</div>'
+            "</div>",
             unsafe_allow_html=True,
         )
 
-        page = st.session_state.get("page", "首页介绍")
+        page = st.session_state.get("page", "岗位管理")
         page = _ALIASES.get(page, page)
         if page not in PAGES:
-            page = "首页介绍"
+            page = "岗位管理"
         page = st.radio("导航", list(PAGES), index=list(PAGES).index(page), label_visibility="collapsed")
         st.session_state["page"] = page
 
-        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
         try:
-            health = MatchApi(api_base_default, timeout=3).healthz()
+            health = MatchApi(api_base_default, timeout=2.5).healthz()
             st.markdown(
-                f'<div class="atm-hint">🟢 后端在线 · v{health.get("version")}</div>',
+                f'<div class="atm-side-status"><span class="atm-side-status__dot"></span>'
+                f'后端在线 · v{health.get("version")}</div>',
                 unsafe_allow_html=True,
             )
         except ApiError:
-            st.markdown('<div class="atm-hint">🔴 后端离线</div>', unsafe_allow_html=True)
-
-        with st.expander("连接设置", expanded=False):
-            api_base = st.text_input(
-                "FastAPI 地址",
-                value=st.session_state.get("api_base_url", api_base_default),
-                label_visibility="collapsed",
+            st.markdown(
+                '<div class="atm-side-status"><span class="atm-side-status__dot atm-side-status__dot--off">'
+                "</span>后端离线 · 去「设置」检查</div>",
+                unsafe_allow_html=True,
             )
-            st.session_state["api_base_url"] = api_base.rstrip("/") or api_base_default
-            if st.button("恢复默认地址", width="stretch"):
-                st.session_state.pop("api_base_url", None)
-                st.rerun()
 
-        with st.expander("当前演示上下文", expanded=False):
-            ctx = {
-                "岗位": st.session_state.get("job_id"),
-                "会话": st.session_state.get("thread_id"),
-                "报告": st.session_state.get("report_id"),
-                "召回候选": len((st.session_state.get("recall") or {}).get("candidates") or []),
-            }
-            for key, value in ctx.items():
-                st.markdown(
-                    f'<div class="atm-hint">{key}：{value or "—"}</div>', unsafe_allow_html=True
-                )
-            if st.button("清空上下文", width="stretch"):
-                for key in [
-                    "job_id",
-                    "parsed_job",
-                    "recall",
-                    "thread_id",
-                    "session",
-                    "report",
-                    "report_id",
-                    "last_ingest",
-                ]:
-                    st.session_state.pop(key, None)
-                st.rerun()
-
-        st.markdown(
-            '<div class="atm-hint" style="margin-top:14px">启动顺序：Ollama → Qdrant → FastAPI → 前端</div>',
-            unsafe_allow_html=True,
-        )
-    return page, st.session_state["api_base_url"]
+    # 侧栏收起时的左边缘热区：CSS 里只在 aria-expanded=false 时启用
+    st.markdown('<div class="atm-side-hot"></div>', unsafe_allow_html=True)
+    return page, st.session_state.get("api_base_url", api_base_default)
 
 
 def main() -> None:
     st.set_page_config(
-        page_title="AI 人才匹配 Agent｜简历-JD 可解释匹配",
+        page_title="AI 人才匹配｜岗位 · 人才库",
         page_icon="🎯",
         layout="wide",
         initial_sidebar_state="expanded",
@@ -135,7 +121,7 @@ def main() -> None:
         st.error(exc.user_text())
     except Exception as exc:  # noqa: BLE001 - 演示层兜底，避免整页白屏
         st.error(f"页面渲染异常：{exc}")
-        st.caption("先确认后端 /v1 健康检查可用；仍失败请查看启动终端里的 traceback。")
+        st.caption("先确认后端 /healthz 可用；仍失败请查看启动终端里的 traceback。")
 
 
 if __name__ == "__main__":

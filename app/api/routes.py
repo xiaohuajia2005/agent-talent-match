@@ -10,7 +10,7 @@ import logging
 from functools import lru_cache
 from typing import Any
 
-from fastapi import APIRouter, Body, File, Path, Query, UploadFile
+from fastapi import APIRouter, Body, File, Path, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from app import __version__
@@ -22,6 +22,10 @@ from app.ingest.evidence import verify_evidence
 from app.ingest.pipeline import IngestPipeline
 from app.match.recall import RecallService
 from app.report.service import ReportService
+from app.report.store import resolve_db_path
+from app.talent.catalog import QdrantCatalog, sync_profiles
+from app.talent.roster import build_rows, group_by_initial, latest_scores, profile_from_payload
+from app.talent.store import TalentStore
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -132,9 +136,12 @@ async def parse_resume_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
 
 @router.post("/resumes/ingest", tags=["ingest"])
 async def ingest_resume_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
-    """解析 + 多路向量化 + 原文分块，写入 Qdrant。"""
+    """解析 + 多路向量化 + 原文分块，写入 Qdrant；顺带把原件与档案落到人才库。"""
     data = await _read_upload(file)
-    return get_pipeline().ingest_resume(data, file.filename or "resume.pdf")
+    filename = file.filename or "resume.pdf"
+    result = get_pipeline().ingest_resume(data, filename)
+    _save_talent_record(result["candidate_id"], data, filename)
+    return result
 
 
 # ---------- 岗位摄取 ----------
@@ -346,3 +353,178 @@ def report_list_endpoint(
 ) -> dict[str, Any]:
     """按岗位批量查询报告：按 approved_at 倒序，默认 20 条。"""
     return get_report_service().list_by_job(job_id, limit=limit)
+
+# ---------- 人才库与岗位目录（UI 改造新增，只读 + 人工备注）----------
+CANDIDATE_ID_PATTERN = r"^cand-[a-z0-9]{8,24}$"
+
+
+@lru_cache(maxsize=1)
+def get_talent_store() -> TalentStore:
+    """人才档案 / 简历原件 / 备注库；测试中 monkeypatch 本函数注入临时 sqlite。"""
+    return TalentStore(resolve_db_path())
+
+
+@lru_cache(maxsize=1)
+def get_catalog() -> QdrantCatalog:
+    """Qdrant 目录读取；测试中 monkeypatch 本函数即可脱离真实向量库。"""
+    return QdrantCatalog()
+
+
+def _save_talent_record(candidate_id: str, data: bytes, filename: str) -> None:
+    """摄取成功后落人才档案与 PDF 原件；失败只记日志，不影响摄取结果。"""
+    store = get_talent_store()
+    store.save_resume(candidate_id, data, filename=filename, content_type="application/pdf")
+    try:
+        catalog = get_catalog()
+        payload = next(
+            (item for item in catalog.candidate_points() if item.get("doc_id") == candidate_id),
+            None,
+        )
+        text = catalog.resume_text(candidate_id, limit=1)
+        profile = profile_from_payload(payload or {"doc_id": candidate_id}, text)
+        profile["source_file"] = profile.get("source_file") or filename
+        store.upsert_profile(profile)
+    except Exception:  # noqa: BLE001 - 建档失败不阻断摄取主链路
+        logger.warning("人才档案落库失败：%s", candidate_id, exc_info=True)
+
+
+@router.get("/jobs", tags=["talent"])
+def jobs_endpoint() -> dict[str, Any]:
+    """岗位目录：给首页岗位列表用（只读 Qdrant 岗位集合）。"""
+    jobs = get_catalog().job_options()
+    return {"jobs": jobs, "count": len(jobs)}
+
+
+@router.get("/jobs/{job_id}", tags=["talent"])
+def job_detail_endpoint(job_id: str = Path(..., pattern=JOB_ID_PATTERN)) -> dict[str, Any]:
+    """单个岗位：结构化字段 + 入库原文（JD 二级页用）。"""
+    catalog = get_catalog()
+    job = next((item for item in catalog.job_options() if item.get("job_id") == job_id), None)
+    if job is None:
+        raise AppError(
+            ErrorCode.TALENT_NOT_FOUND,
+            f"岗位不存在：{job_id}",
+            status_code=404,
+        )
+    job["text"] = catalog.job_text(job_id)
+    return {"job": job}
+
+
+def _report_candidate_detail(report_id: str | None, candidate_id: str) -> dict[str, Any] | None:
+    if not report_id:
+        return None
+    try:
+        report = get_report_service().get(report_id)
+    except AppError:
+        return None
+    for candidate in report.get("candidates") or []:
+        if candidate.get("candidate_id") == candidate_id:
+            detail = dict(candidate)
+            detail["report_id"] = report.get("report_id")
+            detail["job_id"] = report.get("job_id")
+            detail["job_snapshot"] = report.get("job_snapshot")
+            detail["approval_status"] = report.get("approval_status")
+            detail["created_at"] = report.get("created_at")
+            return detail
+    return None
+
+
+@router.get("/talent", tags=["talent"])
+def talent_list_endpoint() -> dict[str, Any]:
+    """人才库列表：姓名首字母排序，附投递岗位、校招/社招、性别、LLM 评分与匹配度。"""
+    store = get_talent_store()
+    catalog_error = ""
+    try:
+        sync_profiles(store, get_catalog())
+    except Exception as exc:  # noqa: BLE001 - 向量库不可达时退化为本地档案
+        catalog_error = f"Qdrant 不可达，仅展示本地档案：{exc}"
+        logger.warning("人才库同步失败，退化为本地档案", exc_info=True)
+
+    job_titles: dict[str, str] = {}
+    try:
+        job_titles = {item["job_id"]: item["title"] for item in get_catalog().job_options()}
+    except Exception:  # noqa: BLE001 - 岗位标题缺失时退化为 job_id
+        logger.warning("岗位标题读取失败", exc_info=True)
+
+    reports = get_report_service().store.list_all(limit=500)
+    rows = build_rows(store.list_profiles(), latest_scores(reports), job_titles, store.notes())
+    return {
+        "candidates": rows,
+        "count": len(rows),
+        "groups": [{"initial": key, "count": len(items)} for key, items in group_by_initial(rows)],
+        "warning": catalog_error,
+    }
+
+
+@router.get("/talent/{candidate_id}", tags=["talent"])
+def talent_detail_endpoint(candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN)) -> dict[str, Any]:
+    """人才详情：档案 + 最近一次 LLM 判定明细 + 人工备注 + 原件元信息。"""
+    store = get_talent_store()
+    profile = store.get_profile(candidate_id)
+    if profile is None:
+        # 直接命中详情链接（未先开列表）时，先按需补一次档再判断
+        try:
+            sync_profiles(store, get_catalog())
+        except Exception:  # noqa: BLE001 - 向量库不可达时按 404 处理
+            logger.warning("详情补档失败：%s", candidate_id, exc_info=True)
+        profile = store.get_profile(candidate_id)
+    if profile is None:
+        raise AppError(
+            ErrorCode.TALENT_NOT_FOUND,
+            f"人才库中没有该候选人：{candidate_id}",
+            status_code=404,
+        )
+    reports = get_report_service().store.list_all(limit=500)
+    score = latest_scores(reports).get(candidate_id) or {}
+    return {
+        "candidate": profile,
+        "score": score,
+        "report_detail": _report_candidate_detail(score.get("report_id"), candidate_id),
+        "note": store.get_note(candidate_id) or {"candidate_id": candidate_id, "note": "", "updated_at": ""},
+        "resume": store.resume_meta(candidate_id),
+    }
+
+
+class NoteRequest(BaseModel):
+    note: str = Field(default="", max_length=4000, description="HR 人工备注")
+
+
+@router.put("/talent/{candidate_id}/note", tags=["talent"])
+def talent_note_endpoint(
+    payload: NoteRequest,
+    candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN),
+) -> dict[str, Any]:
+    """写入人工备注（一人一条，后写覆盖）。"""
+    return get_talent_store().set_note(candidate_id, payload.note)
+
+
+@router.post("/talent/{candidate_id}/resume", tags=["talent"])
+async def talent_resume_upload_endpoint(
+    file: UploadFile = File(...),
+    candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN),
+) -> dict[str, Any]:
+    """补传简历原件（历史数据未入库时用），只存原始字节，不重新解析。"""
+    data = await _read_upload(file)
+    return get_talent_store().save_resume(
+        candidate_id,
+        data,
+        filename=file.filename or "resume.pdf",
+        content_type=file.content_type or "application/pdf",
+    )
+
+
+@router.get("/talent/{candidate_id}/resume", tags=["talent"])
+def talent_resume_endpoint(candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN)) -> Response:
+    """简历原件：直接从 sqlite BLOB 读出并以 inline 方式返回。"""
+    record = get_talent_store().get_resume(candidate_id)
+    if record is None:
+        raise AppError(
+            ErrorCode.TALENT_NOT_FOUND,
+            f"该候选人还没有入库的简历原件：{candidate_id}",
+            status_code=404,
+        )
+    return Response(
+        content=record["content"],
+        media_type=record.get("content_type") or "application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{record.get("filename") or "resume.pdf"}"'},
+    )

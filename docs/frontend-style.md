@@ -1,9 +1,53 @@
-# 前端视觉规范（P5 · 学术机构风格）
+# 前端视觉规范（P6.6 · 浅灰工作台风格）
 
-> 目标：把演示前端从“默认 Streamlit”升级为“学术机构官网”气质——深蓝 + 米白 + 衬线标题，
-> 朱红只在两处出现：**当前步骤** 与 **警示/未通过**。
-> 代码落点只有两处：`assets/css/global.css`（唯一全局样式）与 `app/web/components.py`（组件拼装）。
-> 任何页面都不得再写自己的 `<style>`。
+> **P6.6 起以本节为准**：页面底色浅灰、字体统一微软雅黑、信息密度优先，参照 BOSS 直聘的岗位/人才库信息结构。
+> 下文「P5 · 学术机构风格」章节保留为老基线说明：`global.css` 里的老令牌仍存在，
+> 但已被 `assets/css/app.css` 用 `--paper: var(--bg)` 之类重映射到新色板，所以老组件的米黄/衬线不会漏出来。
+
+## 0. P6.6 覆盖层（新）
+
+### 0.1 色板
+
+| 令牌 | 取值 | 用途 |
+| --- | --- | --- |
+| `--bg` | `#F5F6F7` | 页面浅灰底（替代原米白 `--paper`） |
+| `--surface` / `--surface-2` | `#FFFFFF` / `#FAFAFB` | 卡片底 / 表头与分组行底 |
+| `--line` / `--line-strong` | `#E9EAEE` / `#DCDFE6` | 边框 / 强调边框 |
+| `--text` / `--text-2` / `--text-3` | `#1F2329` / `#646A73` / `#8F959E` | 正文 / 次级 / 说明 |
+| `--primary` / `--primary-dark` | `#00B6AD` / `#009E96` | 主色：选中态、主按钮、链接 |
+| `--primary-weak` | `#E6F8F7` | 选中底、行悬停底 |
+| `--ok` / `--warn` / `--bad` | `#00A870` / `#ED7B2F` / `#E34D59` | 成功 / 注意 / 危险 |
+| `--side` / `--side-2` / `--side-text` | `#0E2B2A` / `#123634` / `#D7E3E2` | 深青侧栏底 / 悬停底 / 侧栏文字 |
+
+### 0.2 字体
+
+全站 `--font-sans: "Microsoft YaHei", "微软雅黑", "PingFang SC", "Segoe UI", system-ui, ...`。
+**不再使用宋体/衬线**；`html, body, .stApp *` 统一强制继承，只有 Material 图标字体豁免。
+Streamlit 主题同步改为 `primaryColor=#00B6AD`、`backgroundColor=#F5F6F7`、`textColor=#1F2329`。
+
+### 0.3 信息结构与组件
+
+| 组件 | 类名 | 规则 |
+| --- | --- | --- |
+| 页头 | `.atm-pagehead` | 一句标题 + 一句副标题；按钮放右侧，不放长说明 |
+| 指标条 | `.atm-kpi(s)` | 3–4 个关键数字；没有数据就写 `—`，不编造 |
+| 岗位行 | `.atm-jobrow` | 标题 + 城市/年限/学历 + 技能标签 + 统计列 + 状态 |
+| 人才表 | 用 `st.dataframe(on_select="rerun")` | 六列固定：姓名 / 投递岗位 / 校招或社招 / 性别 / LLM 评分 / 匹配度 |
+| 面板 | `.atm-panel` | 白底 + 1px 边框，标题在 `.atm-panel__title` |
+| 悬停说明 | `.atm-tip[data-tip]` | 说明文字一律进 tooltip，禁止在正文堆小字 |
+
+### 0.4 侧栏
+
+深青底 + 菜单行（隐藏 radio 圆点、选中态用 `inset` 色条）。收起后保留 10px 热区：
+`section[data-testid="stSidebar"][aria-expanded="false"]:hover` 与 `body:has(.atm-side-hot:hover)` 都会把宽度拉回 262px，
+保证「收起来还能拉回来」。
+
+### 0.5 两条硬约束（改样式前先读）
+
+1. 新样式只加到 `assets/css/app.css`，不要删 `global.css` 里的老组件样式——报告/评测页仍在用；
+2. 改完跑 `pytest tests/test_web_style.py tests/test_web_display.py`，并重启 Streamlit（模块缓存）。
+
+---
 
 ## 1. 色板
 
