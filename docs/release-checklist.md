@@ -19,7 +19,7 @@
 | --- | --- | --- | --- |
 | 6 | `docker compose up -d` | qdrant 容器 healthy，6333 监听 | 本机无 docker，需等价方式起 Qdrant |
 | 7 | `python -m uvicorn app.main:app --port 8000` | `/healthz` 返回 `status=ok` | 需 Qdrant + Ollama 在线 |
-| 8 | `RUN_EVALUATION=1 python scripts/run_evaluation.py --live --k 10 --out eval/reports` | 新增 `eval/reports/eval_<UTC>.json`，打印 Recall@10 / Precision@10 / F1 | **需 `RUN_EVALUATION=1` 显式开启**；CI 不跑（无 Qdrant/LLM）。最近一次真实产物：`eval_20261205T085245Z.json`（recall 1.0 / precision 0.5 / f1 0.6667，queries 1）。⚠️ 本机实测（2026-12-07，Qdrant 未运行）：命令 exit 0 但产出全 0 指标，属**静默降级陷阱**，发布前必须先 `curl :6333/healthz` 并确认 `predicted_top_k` 非空 |
+| 8 | `RUN_EVALUATION=1 python scripts/run_evaluation.py --live --k 10 --out eval/reports` | 新增 `eval/reports/eval_<UTC>.json`，打印 Recall@10 / Precision@10 / F1 | **需 `RUN_EVALUATION=1` 显式开启**；CI 不跑（无 Qdrant/LLM）。最近一次真实产物：`eval_20261205T085245Z.json`（recall 1.0 / precision 0.5 / f1 0.6667，queries 1）。本机实测（2026-12-07，P7 修复后）：Qdrant 指向死端口 → **exit 2 + 诊断 + 零产物**；真实环境但指标全零 → **exit 3 + `provenance.zero_guard=true`**。产物新增 `provenance`（run_id / backend / qdrant_endpoint / golden_set_path / golden_count / zero_guard） |
 | 9 | `python scripts/live_metrics.py --out eval/reports` | 新增 `live_metrics_<UTC>.json`，含 `evidence_hit_rate`、`counts.evidences` / `verified_evidences`、`unknown_ratio` | 最近一次：13/13 = 1.0、unknown_ratio 0.1 |
 | 10 | `bash scripts/demo.sh`（或 `powershell -File scripts\demo.ps1`） | 依次打印 healthz → candidate_id → job_id → candidates → thread_id → report_id → score/coverage/evidences | 需 7 先起；不依赖任何绘画 API。本机实测：无 bash/make，`demo.ps1` 通过 PowerShell 语法解析（`Parser::ParseFile` 0 错误），端到端未跑（Qdrant/API 未起） |
 
@@ -47,6 +47,6 @@
 
 ## 五、已知陷阱（发布前必看）
 
-1. **`--live` 静默降级**：Qdrant 不可达时 `run_evaluation.py --live` 仍然 exit 0，写出的报告是"全 0 指标"。判定方法是看报告里的 `mode=live` 与 `per_query[].predicted_top_k` 是否为空；空即环境问题，不是召回问题。
+1. **`--live` 前置检查失败即硬退出（正向断言）**：故意把 Qdrant 停掉（或 `QDRANT_URL=http://127.0.0.1:6399`）跑一次 `RUN_EVALUATION=1 python scripts/run_evaluation.py --live --out <tmp>`，**必须**看到：非 0 退出码（`EXIT_PREFLIGHT=2`）、stderr 里点名"Qdrant 不可达"并给出 `docker compose up -d` / `init_qdrant.py` 的启动方式、且 `<tmp>` 目录不存在或为空。若仍然 exit 0 或写出全 0 报告，说明守卫回归，必须阻断发布。
 2. **样例黄金集此前不合约**（`responsibilities` / `claims` / `meta` / `basic.employment_type` / `hard_filters.degrees` 等必填字段缺失），已在本轮补齐，离线指标不变（macro R=0.6250 / P=0.3542 / F1=0.4250）。
 3. **数据坐标系**：`macro` 是逐 query 平均（4 条），`micro` 是全局 TP/FP/FN 汇总；对外讲指标时必须说明用的是哪一个，别混。

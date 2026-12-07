@@ -13,6 +13,7 @@
 | [0007](0007-live-validation.md) | 真实链路验证 | Qdrant 独立进程 + 统一 `LLM_*` 变量 + 报告指标口径 |
 | [0008](0008-step-icons-svg.md) | 步骤图标用 SVG | 20px 图标要透明底与统一 2px 描边，模型填充插画不满足 |
 | [0009](0009-report-single-file.md) | 演示报告单文件 | 截图 base64 内嵌，换来"双击即看"，代价是 1.55MB diff |
+| [0010](0010-evaluation-tool-contract.md) | 评测工具契约 | `--live` 前置检查失败 exit 2 且不写产物，指标全零 exit 3；报告带 provenance |
 
 ## 约定
 

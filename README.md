@@ -76,7 +76,7 @@ python scripts/live_metrics.py --out eval/reports
 ```
 
 > `run_evaluation.py --live` 只跑召回并算召回指标；证据核验与精判质量是 `live_metrics.py` 的快照，两者不可互相替代。`--live` 需要显式 `RUN_EVALUATION=1`（默认关闭，避免误触真实 Qdrant/LLM）。
-> **`--live` 前先确认向量库**：`curl http://127.0.0.1:6333/healthz`。Qdrant 不在时脚本不报错，会照常写出一份"全 0 指标"的 `eval_*.json`——那不是"召回很差"，是环境没起来。
+> **`--live` 的失败语义**：进评测循环前先做前置检查（Qdrant `/collections` + embedding `/embeddings`），任一不通就打印"缺什么、怎么起"并以 **exit 2** 退出，**不写任何 `eval/reports` 产物**；跑完若 live 指标全零（R=P=F1=0），视为疑似环境假绿，产物标记 `provenance.zero_guard=true` 并以 **exit 3** 退出。测量工具不允许把"环境没起来"伪装成"模型效果为 0"。
 > 数据集分两份：`eval/golden_set.sample.json`（4 条 query，离线演示用）、`eval/golden_set.live.json`（真实链路那条，1 条 query）。切真实链路加 `--dataset eval/golden_set.live.json`。
 > Windows PowerShell：`$env:RUN_EVALUATION="1"; .\.venv\Scripts\python.exe scripts\run_evaluation.py --live`。
 ## 评测指标定义
