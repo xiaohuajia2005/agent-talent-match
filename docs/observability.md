@@ -49,6 +49,11 @@ app.error               WARNING 请求失败：POST /match/recall code=QDRANT_UN
 - **证据核验通过率的实时日志**：核验结果落在报告与 `live_metrics_*.json` 里，日志层面不重复打印比例。
 - **JSON 结构化 formatter**：目前是文本行，采集到 ELK/Loki 需要额外配正则；要改成 JSON 输出属于新增能力，未在本轮做。
 
+**历史评测报告与溯源校验（预期告警，不是故障）**：
+
+- P5 及更早的评测报告（`eval/reports/eval_*.json`）没有 `provenance` 溯源块，被 `live_metrics.py` 读取时会触发 `[WARN] 缺少 provenance 字段` 的溯源校验警告——**属预期行为，不代表故障**，这些报告的数字本身仍然有效，只是无法证明"当时是在哪台环境、用哪份黄金集跑出来的"。
+- 批量汇总时建议把新版 live 报告单独放一个目录（`live_metrics.py --eval-dir <目录>` 或 `--eval-report <文件>` 显式指定），避免"最新报告"取到旧文件而一直告警。不回填历史报告：伪造的 `run_id` 比一条诚实的告警更糟。
+
 ## 三、本地降级（没有外部依赖也能跑）
 
 | 想要 | 做法 | 结果 |

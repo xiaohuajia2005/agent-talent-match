@@ -222,6 +222,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset", default=os.getenv("EVALUATION_DATASET_PATH", "eval/golden_set.sample.json"))
     parser.add_argument("--out", default=os.getenv("EVALUATION_REPORT_DIR", "eval/reports"))
     parser.add_argument("--k", type=int, default=int(os.getenv("EVALUATION_K", "10")))
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="显式离线复算（默认行为，与 --live 互斥）：只读黄金集里自带的 predicted_candidates",
+    )
     parser.add_argument("--live", action="store_true", help="跑真实召回（需要 RUN_EVALUATION=1）")
     parser.add_argument("--limit", type=int, default=20, help="live 模式每条 query 的召回上限")
     args = parser.parse_args(argv)
@@ -231,6 +236,9 @@ def main(argv: list[str] | None = None) -> int:
     dataset = _load_dataset(dataset_path)
     records = list(dataset["records"])
     k = max(1, int(args.k))
+
+    if args.live and args.offline:
+        parser.error("--live 与 --offline 互斥：离线复算不要带 --live")
 
     notes: list[str] = []
     mode = "offline"

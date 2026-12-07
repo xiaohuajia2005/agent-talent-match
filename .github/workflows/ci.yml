@@ -1,0 +1,180 @@
+# =============================================================================
+# agent-talent-match · CI（基础门禁）
+#
+# 这个工作流只回答一个问题：**这堆代码在干净环境里还能不能校验、能不能跑测试。**
+# 它保证的是——契约（JSON Schema）可校验、语法可编译、单元测试全绿、离线评测脚本
+# 能正常跑完。
+#
+# 它**不**保证——真实召回效果、精判质量、端到端业务链路。那些依赖真实 embedding 模型
+# 与 LLM 的行为属于**本地验证范围**（见 docs/release-checklist.md）：
+#   · live 召回要 Qdrant 灌入真实数据 + bge-m3 模型，耗时长、结果受环境影响，不适合 CI；
+#   · LLM 精判要消耗 token，且同一输入在不同采样下结论可能不同，不能当作门禁。
+# 因此这里显式 MOCK 掉 LLM 与 embedding，全程零 token、零模型下载。
+#
+# 产物策略：任何运行产物（评测 JSON、sqlite、上传文件）都不回写仓库，最后一步会校验工作区干净。
+# =============================================================================
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支连续 push 时取消上一轮，省 runner 时间
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+
+  # --- 零成本开关：CI 不碰真实模型 ---
+  # MOCK_LLM / MOCK_EMBEDDING 让精判与向量化走确定性 mock，不发起任何外部请求
+  MOCK_LLM: "true"
+  MOCK_EMBEDDING: "true"
+  # RUN_EVALUATION=1 才会允许 --live 真实召回；CI 恒为 0
+  RUN_EVALUATION: "0"
+
+  # --- 服务地址（只读连通性，不灌数据）---
+  QDRANT_URL: "http://127.0.0.1:6333"
+  # 占位地址：CI **不**启动 Ollama、**不**拉 bge-m3（镜像体积与超时成本都不划算）。
+  # 单测里 embedding 客户端已被 mock，这个变量只用于让配置装配不报错。
+  EMBEDDING_BASE_URL: "http://127.0.0.1:11434/v1"
+  EMBEDDING_MODEL: "bge-m3"
+
+  # --- 密钥一律留空，禁止硬编码 ---
+  # LLM_API_KEY / LLM_*_API_KEY / EMBEDDING_API_KEY 不在此设置：
+  # 需要密钥的路径在 CI 里全部被 mock 或根本不执行。
+  LLM_BASE_URL: ""
+  LLM_API_KEY: ""
+  LLM_MODEL: ""
+
+jobs:
+  gates:
+    name: 基础门禁（契约 / 语法 / 单测 / 离线评测）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      # Qdrant 只作为"环境存在性"证明：容器起来、REST 端口可连即可。
+      # 不在 CI 里 init 集合、不灌数据——真实召回效果不看这一层。
+      qdrant:
+        image: qdrant/qdrant:v1.12.4
+        ports:
+          - 6333:6333
+        options: >-
+          --health-cmd "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: 创建 venv 并安装依赖
+        run: |
+          python -m venv .venv
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          python -m pip install --upgrade pip
+          # requirements-dev.txt 用 -r 带上 requirements.txt，并补充 pytest / httpx
+          python -m pip install -r requirements-dev.txt
+
+      - name: 记录环境（排障用）
+        run: |
+          python --version
+          pip --version
+          pip list --format=columns | sed -n '1,25p'
+
+      - name: 校验 Qdrant 连通性（不建集合、不灌数据）
+        run: |
+          python - <<'PY'
+          import os, sys, time
+          import httpx
+
+          url = os.environ["QDRANT_URL"].rstrip("/")
+          deadline = time.time() + 60
+          last = None
+          while time.time() < deadline:
+              try:
+                  resp = httpx.get(f"{url}/collections", timeout=3)
+                  if resp.status_code == 200:
+                      names = [c["name"] for c in resp.json().get("result", {}).get("collections", [])]
+                      print(f"[ok] Qdrant 可达：{url}，现有集合 {len(names)} 个 {names}")
+                      sys.exit(0)
+                  last = f"HTTP {resp.status_code}"
+              except Exception as exc:  # noqa: BLE001
+                  last = repr(exc)
+              time.sleep(2)
+          print(f"[fail] Qdrant 不可达：{url}（{last}）", file=sys.stderr)
+          sys.exit(1)
+          PY
+
+      - name: 确认本轮不触碰真实 LLM / embedding
+        run: |
+          # 防御性断言：谁把开关改回 false，这一步会立刻红，避免 CI 悄悄烧 token
+          test "$MOCK_LLM" = "true" || { echo "[fail] MOCK_LLM 必须为 true"; exit 1; }
+          test "$MOCK_EMBEDDING" = "true" || { echo "[fail] MOCK_EMBEDDING 必须为 true"; exit 1; }
+          test "$RUN_EVALUATION" = "0" || { echo "[fail] RUN_EVALUATION 必须为 0（CI 不跑真实召回）"; exit 1; }
+          echo "[ok] 离线开关就位：LLM / embedding 均为 mock，服务地址仅用于连通性检查"
+
+      # ---------------- 门禁 ① 契约 ----------------
+      - name: "门禁① JSON Schema 契约校验"
+        run: python scripts/validate_contracts.py
+
+      # ---------------- 门禁 ② 语法 ----------------
+      - name: "门禁② 语法校验（compileall）"
+        run: python -m compileall -q app scripts tests
+
+      # ---------------- 门禁 ③ 单元测试 ----------------
+      - name: "门禁③ 单元测试（pytest）"
+        # 预期：280 passed / 4 skipped / 0 failed
+        # 4 个 skip 是真实集成用例（2 个需 RUN_QDRANT_INTEGRATION=1，2 个需
+        # RUN_LANGGRAPH_INTEGRATION=1），CI 不设这两个开关，故按设计跳过。
+        run: python -m pytest -q
+
+      # ---------------- 门禁 ④ 离线评测 ----------------
+      - name: "门禁④ 离线评测脚本可跑通"
+        # 只断言"脚本能跑完、退出码为 0、产出合法 JSON"。
+        # 精确指标（R=0.6250 / P=0.3542 / F1=0.4250）在本地黄金集复现，
+        # 不在 CI 里卡数值：换 Python 小版本、换依赖小版本都可能让浮点尾数不同，
+        # 用浮点相等当门禁只会制造假红。
+        # --offline 显式声明：只读黄金集自带的 predicted_candidates，不连 Qdrant 召回。
+        run: |
+          python scripts/run_evaluation.py --offline --out "$RUNNER_TEMP/eval-reports"
+          python - <<'PY'
+          import glob, json, os, sys
+          files = sorted(glob.glob(os.path.join(os.environ["RUNNER_TEMP"], "eval-reports", "eval_*.json")))
+          assert files, "离线评测没有产出 eval_*.json"
+          payload = json.load(open(files[-1], encoding="utf-8"))
+          for key in ("run_id", "backend", "golden_set_path", "golden_count", "zero_guard"):
+              assert key in payload["provenance"], f"溯源字段缺失：{key}"
+          assert payload["provenance"]["backend"] == "offline"
+          assert payload["provenance"]["golden_count"] > 0
+          print(f"[ok] 离线评测产出：{os.path.basename(files[-1])}，"
+                f"queries={payload['metrics']['queries']}，"
+                f"R={payload['metrics']['macro']['recall']:.4f}")
+          PY
+
+      - name: 工作区干净校验（CI 不落任何产物）
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "[fail] 运行过程污染了工作区："
+            git status --porcelain
+            exit 1
+          fi
+          echo "[ok] 工作区干净，无产物回写"
