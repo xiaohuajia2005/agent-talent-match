@@ -1,7 +1,7 @@
 # agent-talent-match
 
-<!-- CI 徽章用仓库相对路径（../../actions/...），不写死 owner/repo，fork 后自动指向自己的 main 分支 -->
-[![CI](../../actions/workflows/ci.yml/badge.svg?branch=main)](../../actions/workflows/ci.yml)
+<!-- CI 徽章用仓库相对路径（../../actions/...），不写死 owner/repo，徽章自动读取仓库默认分支（master/main 都适用） -->
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
 > 简历-JD 可解释匹配 Agent：招聘方看到的每个分数，都能落回简历原文的某一句。
 

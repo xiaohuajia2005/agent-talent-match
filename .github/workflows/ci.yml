@@ -18,7 +18,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # 仓库默认分支可能是 master（历史）或 main（新约定），两个都触发，避免默认分支上无 CI
+    branches: [main, master]
   pull_request:
   workflow_dispatch:
 
