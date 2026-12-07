@@ -14,3 +14,13 @@ font = "sans serif"
 
 [browser]
 gatherUsageStats = false
+
+# 监听 0.0.0.0：本机 localhost 照旧可开，局域网其他设备用「本机局域网 IP:8502」也能开。
+# 云端部署（Streamlit Community Cloud）会自动注入自己的端口，这里给了默认值也无冲突。
+# enableCORS / enableXsrfProtection 关掉是为了让 cloudflared 隧道的 trycloudflare.com
+# 域名不被 XSRF 拦下（隧道回源一律是 localhost:8502，源站与访客域名不同源）。
+[server]
+address = "0.0.0.0"
+port = 8502
+enableCORS = false
+enableXsrfProtection = false

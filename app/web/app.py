@@ -111,6 +111,14 @@ def _goto(name: str) -> None:
     st.session_state["page"] = name
 
 
+def _secrets_map() -> dict[str, object]:
+    """把 Streamlit secrets 拉平成 dict 交给 WebConfig；没有 secrets 文件时静默返回空。"""
+    try:
+        return dict(st.secrets)
+    except Exception:  # noqa: BLE001 - 本地开发通常没有 secrets.toml，不该因此报错
+        return {}
+
+
 def _sidebar(api_base_default: str, page: str) -> None:
     with st.sidebar:
         st.markdown(
@@ -157,7 +165,8 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
     inject_theme()
-    config = WebConfig.from_env()
+    # 地址三层来源：环境变量 > Streamlit secrets（云端在 App settings 里贴）> 本机默认值
+    config = WebConfig.from_env(_secrets_map())
 
     page = _resolve_page()
     st.session_state["page"] = page

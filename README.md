@@ -111,6 +111,45 @@ python scripts/live_metrics.py --out eval/reports
 > **`--live` 的失败语义**：进评测循环前先做前置检查（Qdrant `/collections` + embedding `/embeddings`），任一不通就打印"缺什么、怎么起"并以 **exit 2** 退出，**不写任何 `eval/reports` 产物**；跑完若 live 指标全零（R=P=F1=0），视为疑似环境假绿，产物标记 `provenance.zero_guard=true` 并以 **exit 3** 退出。测量工具不允许把"环境没起来"伪装成"模型效果为 0"。
 > 数据集分两份：`eval/golden_set.sample.json`（4 条 query，离线演示用）、`eval/golden_set.live.json`（真实链路那条，1 条 query）。切真实链路加 `--dataset eval/golden_set.live.json`。
 > Windows PowerShell：`$env:RUN_EVALUATION="1"; .\.venv\Scripts\python.exe scripts\run_evaluation.py --live`。
+
+## 访问方式：本机 / 局域网 / 公网 / 云端
+
+前端监听固定为 `0.0.0.0:8502`（`.streamlit/config.toml`），后端地址全部由环境变量注入（`ATM_API_BASE_URL` / `ATM_PUBLIC_API_BASE_URL`），代码里没有写死的 `127.0.0.1`。完整说明见 **[docs/deploy.md](docs/deploy.md)**。
+
+```powershell
+# 1) 本机：http://localhost:8502
+.\run_web.ps1
+
+# 2) 局域网：手机同 Wi-Fi 打开 http://<本机局域网IP>:8502
+#    后端也要对局域网开放，否则数据为空：
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8080
+
+# 3) 公网临时链接（免注册 Cloudflare Quick Tunnel）
+#    一次性装好：winget install --id Cloudflare.cloudflared
+.\scripts\share_public.ps1
+#    脚本会同时为后端(8080)和前端(8502)建隧道，把后端域名注入前端环境变量，
+#    最后打印一条 https://xxx.trycloudflare.com —— 发给面试官即可。
+#    收工：.\scripts\share_public.ps1 -Stop
+#    macOS/Linux：./scripts/share_public.sh
+
+# 4) 永久在线：Streamlit Community Cloud 免费层
+#    share.streamlit.io → New app → 仓库 master 分支 → Main file path 填 app/web/app.py
+#    Advanced settings：Python 3.11，Secrets 贴 .streamlit/secrets.toml.example 的内容
+```
+
+三条地址的分工，别混：
+
+| 场景 | 前端 | 后端 |
+| --- | --- | --- |
+| 本机 | `http://localhost:8502` | `http://localhost:8080` |
+| 局域网 | `http://<局域网IP>:8502` | `http://<局域网IP>:8080`（含 `ATM_PUBLIC_API_BASE_URL`，否则简历 PDF 预览打不开） |
+| 隧道 | 前端隧道 `https://xxx.trycloudflare.com` | 后端隧道 `https://api-xxx.trycloudflare.com` |
+| Streamlit Cloud | `https://<app>.streamlit.app` | 必须另有公网后端；没有就只渲染界面并显示「后端离线」 |
+
+为什么后端也要一条隧道：Streamlit 进程连 `localhost:8080` 没问题，但人才详情页的简历 PDF 是 **访客浏览器** 直接请求 iframe，访客机器上的 `localhost` 指向他自己。`share_public.ps1` 会自动把两条都建好并注入变量。
+
+局限（公网演示前必读）：Quick Tunnel 的域名每次重启都变、电脑睡眠即下线；云端无本地 Qdrant 与 Ollama，需要按 [docs/deploy.md](docs/deploy.md) §6 切到 Qdrant Cloud + 1024 维 API embedding，或保持 `MOCK_LLM` / `MOCK_EMBEDDING` 只演示链路。
+
 ## 评测指标定义
 
 | 指标 | 定义 | 数据来源 | 当前值 |

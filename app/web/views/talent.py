@@ -140,8 +140,11 @@ def _render_resume(api: MatchApi, candidate_id: str, resume: dict | None) -> Non
             except Exception:  # noqa: BLE001 - 未装 streamlit-pdf 时退回 iframe 预览
                 shown = False
         if not shown:
-            # 兜底：后端按 inline 返回 PDF，直接塞进 iframe，浏览器自带阅读器渲染
-            st.components.v1.iframe(f"{api.base_url}/talent/{candidate_id}/resume", height=520)
+            # 兜底：后端按 inline 返回 PDF，直接塞进 iframe，浏览器自带阅读器渲染。
+            # 用 public_base_url 而不是 base_url：iframe 是访客浏览器发的请求，
+            # 隧道 / 云端部署时服务端地址（127.0.0.1）在访客机器上不可达。
+            browser_base = getattr(api, "public_base_url", None) or api.base_url
+            st.components.v1.iframe(f"{browser_base}/talent/{candidate_id}/resume", height=520)
         st.download_button(
             "下载简历 PDF",
             data,

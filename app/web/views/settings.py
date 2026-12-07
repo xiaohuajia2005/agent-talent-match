@@ -80,8 +80,16 @@ def render(api: MatchApi, config: WebConfig) -> None:
             unsafe_allow_html=True,
         )
     with right:
-        kpis([(config.api_base_url.replace("http://", ""), "后端地址"), (config.api_timeout, "超时（秒）")])
-        st.caption("密钥只从 .env 读取，前端不显示、不落库；改配置请改 .env 后重启后端。")
+        kpis(
+            [
+                (config.api_base_url.replace("http://", "").replace("https://", ""), "后端地址"),
+                (config.public_api_base_url.replace("http://", "").replace("https://", ""), "浏览器侧地址"),
+            ]
+        )
+        st.caption(
+            "密钥只从 .env / secrets 读取，前端不显示、不落库；"
+            "地址来自 ATM_API_BASE_URL 与 ATM_PUBLIC_API_BASE_URL，改后重启前端。"
+        )
 
     # ---------- 技术栈 ----------
     section("技术栈")
@@ -101,7 +109,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
     api_base = st.text_input(
         "FastAPI 地址",
         value=st.session_state.get("api_base_url", config.api_base_url),
-        help="前端所有请求都打这个地址；改完立即生效。",
+        help="前端所有请求都打这个地址；改完立即生效。公网演示请用 ATM_PUBLIC_API_BASE_URL 统一注入。",
     )
     st.session_state["api_base_url"] = (api_base or "").rstrip("/") or config.api_base_url
 
@@ -132,8 +140,10 @@ def render(api: MatchApi, config: WebConfig) -> None:
     with st.expander("启动顺序与常见故障"):
         st.markdown(
             "1. 启动 Ollama 并 `ollama pull bge-m3`\n"
-            "2. 启动 Qdrant（默认 127.0.0.1:6333）\n"
-            "3. `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`\n"
-            "4. `run_web.ps1` 或 `streamlit run app/web/app.py --server.port 8502`\n\n"
-            "链路红了优先看：`.env` 里的 QDRANT_URL / EMBEDDING_BASE_URL 是否与上面一致。"
+            "2. 启动 Qdrant（`.env` 里的 `QDRANT_URL`）\n"
+            "3. 启动后端：`uvicorn app.main:app --host 0.0.0.0 --port 8080`\n"
+            "4. 启动前端：`./run_web.ps1`（监听 0.0.0.0，本机与局域网都能开）\n"
+            "5. 要公网链接：另开窗口跑 `./scripts/share_public.ps1`，用输出的 https 地址分享\n\n"
+            "链路红了优先看：`.env` 里的 `QDRANT_URL` / `EMBEDDING_BASE_URL` 是否与上面一致；"
+            "前端侧地址看环境变量 `ATM_API_BASE_URL` / `ATM_PUBLIC_API_BASE_URL`。"
         )

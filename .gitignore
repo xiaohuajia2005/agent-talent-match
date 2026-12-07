@@ -60,9 +60,13 @@ uploads/
 # ---------- 进程号 / 本地服务数据（演示脚本可能落盘）----------
 *.pid
 *.pid.lock
-# .streamlit 下只提交主题配置（config.toml），其余运行态文件忽略
+# 公网穿透脚本的运行态（隧道 pid 与临时域名，随时会失效，不该入库）
+.share-pids.txt
+.share-urls.txt
+# .streamlit 下只提交主题配置与 secrets 模板，其余运行态文件忽略
 .streamlit/*
 !.streamlit/config.toml
+!.streamlit/secrets.toml.example
 
 # 素材原始大图（PNG）不入库，只提交压缩后的 webp 与 svg
 assets/img/raw/

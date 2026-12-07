@@ -58,7 +58,7 @@ _ERROR_HINTS: dict[str, str] = {
     "LLM_ALL_BACKENDS_FAILED": "所有 LLM 后端都失败了：确认 api.deepseek.com 可访问、Key 未过期。",
     "EMBEDDING_FAILED": "Embedding 调用失败：确认 Ollama 已启动（ollama serve）且已 pull bge-m3。",
     "EMBEDDING_DIM_MISMATCH": "Embedding 维度不是 1024：换回 bge-m3，或调整集合维度（需重建集合）。",
-    "QDRANT_UNAVAILABLE": "Qdrant 连不上：先启动 qdrant.exe（默认 127.0.0.1:6333）。",
+    "QDRANT_UNAVAILABLE": "Qdrant 连不上：先启动 qdrant.exe，并确认 .env 里的 QDRANT_URL 指向它（本地默认端口 6333）。",
     "REPORT_NOT_FOUND": "报告不存在：只有 approve 之后才会生成正式报告。",
     "SESSION_NOT_PAUSED": "会话不在待审状态：可能已审批过，刷新会话状态再操作。",
     "REPORT_BUILD_FAILED": "报告构建失败：看后端日志（报告契约校验未通过）。",
@@ -76,9 +76,15 @@ class MatchApi:
         timeout: float | None = None,
         session: requests.Session | None = None,
         config: WebConfig | None = None,
+        public_base_url: str | None = None,
     ) -> None:
         self.config = config or WebConfig.from_env()
         self.base_url = (base_url or self.config.api_base_url).rstrip("/")
+        # 浏览器直接发起的请求（简历 PDF 的 iframe）要用浏览器能访问的地址：
+        # 隧道/云端场景下服务端的 127.0.0.1 在访客机器上指向他自己，必然打不开。
+        self.public_base_url = (
+            public_base_url or (base_url and base_url.rstrip("/")) or self.config.public_api_base_url
+        ).rstrip("/")
         self.timeout = float(timeout or self.config.api_timeout)
         self._session = session or requests.Session()
 

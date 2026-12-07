@@ -67,3 +67,13 @@
 .venv\Scripts\python.exe scripts\backfill_talent.py --dry-run
 .venv\Scripts\python.exe scripts\capture_screenshots.py --out docs/screenshots
 ```
+
+## 七、对外访问自检（局域网 / 公网 / 云端）
+
+改前端或接口后按这 4 条过一遍，交付时末尾必须给【访问地址】三段：
+
+1. **监听不是回环**：启动日志里是 `0.0.0.0:8502`；`Invoke-WebRequest http://<局域网IP>:8502/_stcore/health` 返回 200（不是只有 localhost 通）。
+2. **地址全注入**：`pytest tests/test_web_deploy.py` 全绿——它同时守四件事：前端不再散落 `127.0.0.1`、`ATM_API_BASE_URL` / `ATM_PUBLIC_API_BASE_URL` 优先级、`config.toml` 的 `0.0.0.0` 与 XSRF 开关、两个穿透脚本存在且提到 `cloudflared`。
+3. **隧道可用**：装了 `cloudflared` 后跑 `.\scripts\share_public.ps1`，脚本打印两条 trycloudflare 域名并自检 `https://api-xxx.trycloudflare.com/healthz` 为 200；手机 4G 打开前端域名能看到岗位卡片、能进人才详情看 PDF。收工 `-Stop`。
+4. **云端降级说实话**：Streamlit Cloud 上后端不可达时，侧栏显示「后端离线」、岗位/人才库为空并给错误提示，**不允许出现编造的岗位或分数**；需要完整 Demo 就按 `docs/deploy.md` §5B 起公网后端。
+
