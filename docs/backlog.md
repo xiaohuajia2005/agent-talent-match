@@ -81,7 +81,7 @@
 | P4.5-02 | 统一 `LLM_BASE_URL/API_KEY/MODEL` 覆盖，避免三套后端重复配置 | P1 | ✅ 已完成 | `build_backends` 插入 `llm-env`；2 例单测 |
 | P4.5-03 | 样例数据（1 job + 强/中/弱 3 份简历）与入库驱动 | P1 | ✅ 已完成 | `scripts/make_live_samples.py`、`scripts/live_ingest.py` |
 | P4.5-04 | 报告指标汇总（UNKNOWN 占比 / 证据命中率 / 分数分布） | P1 | ✅ 已完成 | `app/evaluation/report_metrics.py` + `scripts/live_metrics.py`；4 例单测 |
-| P4.5-05 | 端到端实跑：写入 → 召回 → 精判 HITL → approve 落库 → live 评测 | P1 | ✅ 已完成（2026-12-05） | `rep-ace45d165ee4`、`eval/reports/eval_20261205T085245Z.json` |ep-ace45d165ee4、eval/reports/eval_20261205T085245Z.json |
+| P4.5-05 | 端到端实跑：写入 → 召回 → 精判 HITL → approve 落库 → live 评测 | P1 | ✅ 已完成（2026-12-05） | `rep-ace45d165ee4`、`eval/reports/eval_20261205T085245Z.json` |
 | P4.5-06 | Mock vs 真实链路指标对比小结 | P1 | ✅ 已完成 | docs/progress.md §P4.5 实跑结果 |
 | P4.5-07 | 补跑 `RUN_QDRANT_INTEGRATION=1`，关闭 Qdrant 集成遗留 | P2 | ✅ 已完成（11 passed） | P4.5-01 |
 | P4.5-08 | 中文简历样本（现 pdf_factory 只支持 latin-1 文本层） | P3 | ✅ 已完成 | scripts/make_cn_resumes.ps1（Word COM 导出，UTF-8 BOM 脚本） |

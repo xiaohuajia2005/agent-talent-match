@@ -1,161 +1,253 @@
-# AI 人才匹配（agent-talent-match）
+# agent-talent-match
 
-招聘场景的**可解释 AI 匹配系统**：简历与 JD 都先结构化成契约对象，用 Qdrant 多路命名向量召回 + RRF 融合找出候选，
-再由 LLM 逐条判定岗位要求是否有原文证据支撑，最后经人工审批闸门（HITL）落一份**分数可复算、证据可追溯**的
-MatchReport。
+> **一句话定位**：基于 **Agent + RRF 多路召回 + LLM 精判 + 人工审批** 的人才匹配系统 —— 每一分都能落回简历原文的一句话。
 
-> 演示重点不是"AI 打个分"，而是**每一分都能落到一句原文**：MET 必须携带 `verified=true` 的证据，
-> 证据要能在 chunk 原文里逐字匹配；UNKNOWN 不进分母，缺证据会被降级并标记。
+招聘场景里，"AI 给简历打分"最容易被质疑的不是分数高低，而是**凭什么**。这个项目把匹配拆成可审计的四步：
+结构化契约 → 多路向量召回 → 逐条要求判定（每条结论必须带原文证据并回查）→ 人工审批定稿。
+宁可输出"证据不足（UNKNOWN）"，也不给一个没有出处的结论。
 
-## 能力矩阵
+[核心亮点](#核心亮点) · [技术栈](#技术栈) · [架构](#系统架构) · [启动](#完整启动顺序) · [演示](#快速上手演示流程) · [评测](#评测效果与当前局限) · [Roadmap](#后续-roadmap) · [目录说明](docs/structure.md) · [演示指引](docs/demo.md)
 
-| 能力 | 实现 | 位置 |
+---
+
+## 核心亮点
+
+**1. LangGraph 有状态 HITL：审批不是一个弹窗，而是图里的一个节点**
+
+召回 → 逐条判定 → 汇总草稿 → **`interrupt_before(human_review)`** → approve 定稿 / re_evaluate 带反馈重评。
+状态落在 SQLite checkpointer，跨 HTTP 请求可恢复；重评次数上限 2 次，防死循环；LLM 输出不合格时降级为
+`UNKNOWN` 并标记 `needs_manual_check`，而不是硬编一个结论。
+
+**2. 可解释证据链打分：MET 必须携带 `verified=true` 的原文引用**
+
+每条判定绑定 `chunk_id + quote + start_offset + end_offset`，程序按 `chunk_text[start:end] == quote` 做
+**精确回查**（`exact-match-v1`）。分数用 `weighted_average_v1` 复算：MET=1.0 / PARTIALLY_MET=0.5 / UNMET=0.0，
+**UNKNOWN 不进分母**，缺证据直接降级并打风险标记。报告里的每一分都能追溯到一句原文。
+
+**3. Qdrant 多向量空间：一路召回容易漏，四路召回可解释**
+
+候选人有 5 路命名向量（`skill / capability / experience / project / summary`），岗位有 4 路
+（`skill / capability / responsibility / summary`），1024 维 cosine。每路独立检索、保留原始相似度与通道内排名，
+再按 **RRF** 融合排序。硬过滤（城市 / 年限 / 学历 / 必备技能）**100% 下推到 Qdrant Filter 层**，
+代码里有断言禁止退化成 Python 后过滤。
+
+**4. 端到端评测基线：不只看"召回率"，还看"证据是否站得住"**
+
+`scripts/run_evaluation.py` 产出 Recall@k / Precision@k / F1（macro + micro）；
+`scripts/live_metrics.py` 汇总精判降级率（UNKNOWN 占比）、缺证据条目占比、**证据命中率**、人工复核比例与分数分布。
+所有指标可离线复算，JSON 产物归档，便于版本间回归。
+
+**5. Streamlit 演示面板：六个页面走完整条链路**
+
+首页链路自检 → 简历上传 → JD 录入与召回 → 候选人列表 → 报告与审批 → 评测面板。
+纯展示层，所有业务动作都打既有 FastAPI 接口；`AppTest` 可无浏览器回归，`scripts/web_smoke.py` 一条命令跑通全链路。
+
+---
+
+## 技术栈
+
+| 层 | 选型 | 用途 |
 | --- | --- | --- |
-| 简历 / JD 结构化（契约先行） | LLM + JSON Schema 双校验，失败即 422 | `app/ingest/`、`docs/contracts/` |
-| 多路召回 | 5 路候选人向量 / 4 路岗位向量，按通道保留相似度与排名 | `app/match/recall.py` |
-| 融合排序 | RRF（k 可配），硬过滤**下推到 Qdrant Filter**，不做 Python 后过滤 | `app/match/`、ADR-0004 |
-| 精判 | LangGraph 状态机：recall → evaluate → aggregate_draft → human_review | `app/agent/`、ADR-0005 |
-| 证据回查 | 范围 → 长度 → 精确匹配，`exact-match-v1` | `app/evidence/`、ADR-0002 |
-| 人工审批 | approve 定稿 / re_evaluate 带反馈重评（≤2 次） | `POST /match/review/{thread_id}` |
-| 可解释报告 | `weighted_average_v1` 打分 + 分项 points + 风险标记，落独立 sqlite | `app/report/`、ADR-0006 |
-| 评测 | Recall@k / P / F1 + 降级率 / 证据命中率 / 分数分布 | `scripts/run_evaluation.py`、`scripts/live_metrics.py` |
-| 演示前端（P5） | Streamlit 单页，6 个页面，全部走既有接口 | `app/web/` |
+| API | **FastAPI** + Uvicorn | 简历/JD 摄取、召回、精判会话、审批、报告查询 |
+| 向量库 | **Qdrant**（1.20.x，REST 6333） | 5 路候选人向量 / 4 路岗位向量 / 原文 chunk；Filter 层下推硬过滤 |
+| 编排 | **LangGraph**（1.x） | 有状态精判图：recall → evaluate → aggregate_draft → human_review → finalize |
+| 状态 | **SQLite Checkpoint**（`SqliteSaver`） | 会话跨请求恢复；`thread_id` 隔离 |
+| Embedding | **Ollama + BGE-M3**（1024 维） | 本地推理，`/v1/embeddings` OpenAI 兼容端点 |
+| LLM | **DeepSeek Flash**（`deepseek-flash`） | 结构化 JSON 输出；降级链 `llm-env → qwen3-flash → seed-2.0-lite → deepseek-flash` |
+| 报告存储 | **SQLite**（业务库，与 checkpoint 分文件） | `match_reports` 表，只读查询，UPSERT 幂等 |
+| 演示前端 | **Streamlit**（1.68） | 单页六视图，纯展示与编排 |
+| 契约 | **JSON Schema 2020-12** + `jsonschema` | 摄取/召回/会话/报告四层校验，失败即 422 |
+| 测试 | **pytest**（258 passed / 4 skipped） | 默认全 Mock，不烧 token |
 
-## 架构
+---
+
+## 系统架构
+
+**文字描述（数据流）**
 
 ```
-Streamlit (8501)  ──HTTP──▶  FastAPI (8080)  ──▶  LangGraph 状态机（sqlite checkpoint）
-   app/web/                    app/api/               │
-                                                      ├─▶ Qdrant (6333)：candidates_v1 / jobs_v1 / chunks_v1
-                                                      ├─▶ LLM：llm-env → qwen3-flash → seed-2.0-lite → deepseek-flash
-                                                      └─▶ Embedding：Ollama bge-m3（1024 维）
-                                                            └─▶ 业务库 sqlite：match_reports
+Streamlit (8501)
+   │  HTTP：只调用既有接口
+   ▼
+FastAPI (8080) ── 路由薄层 ──▶ IngestPipeline / RecallService / MatchAgentService / ReportService
+   │
+   ├─▶ Qdrant (6333)
+   │     ├─ candidates_v1：5 路命名向量 + payload（city / years / degrees / skill_names）
+   │     ├─ jobs_v1      ：4 路命名向量 + hard_filters
+   │     └─ chunks_v1    ：原文分块，证据回查的唯一来源
+   │
+   ├─▶ Embedding：Ollama BGE-M3（1024 维）
+   ├─▶ LLM：llm-env → qwen3-flash → seed-2.0-lite → deepseek-flash（OpenAI 兼容，逐级降级）
+   │
+   ├─▶ LangGraph 状态机
+   │     recall → evaluate（逐条判定 + 证据回查，失败重试≤2）→ aggregate_draft
+   │        → interrupt_before(human_review) → approve / re_evaluate(≤2) → finalize
+   │     状态：data/checkpoints.sqlite（可跨请求恢复）
+   │
+   └─▶ 业务库：data/app.sqlite → match_reports（weighted_average_v1 分数 + 分项证据）
+
+离线：eval/golden_set.live.json ──▶ run_evaluation.py --live ──▶ eval/reports/eval_*.json
+                                       └─ live_metrics.py ──▶ live_metrics_*.json
 ```
 
-## 快速开始
+**架构图占位**
+
+<!-- 在此插入 Mermaid 架构图（替换下面这段注释即可）：
+
+```mermaid
+flowchart LR
+  U[Streamlit Demo] -->|HTTP| A[FastAPI]
+  A --> Q[(Qdrant: candidates/jobs/chunks)]
+  A --> E[Ollama BGE-M3]
+  A --> L[LLM 降级链]
+  A --> G[LangGraph HITL]
+  G --> C[(SQLite Checkpoint)]
+  A --> R[(match_reports)]
+```
+
+-->
+
+> 设计口径与取舍见 [`docs/adr/`](docs/adr)：多粒度命名向量、证据链与降级、摄取管线、RRF、LangGraph HITL、报告打分、真实链路验证。
+
+---
+
+## 前置依赖
+
+| 依赖 | 版本 / 形态 | 检查命令 |
+| --- | --- | --- |
+| **Python** | 3.11+（本机实测 3.15） | `python --version` |
+| **Ollama** | **≥ 0.3.6**（必须支持 `/v1/embeddings`），并已拉取 `bge-m3` | `ollama --version`、`ollama list` |
+| **Qdrant** | 1.12+（本机实测 1.20.3），任选其一：Windows 独立 exe（推荐，无需 Docker）/ `docker compose up -d` | `curl.exe -s http://127.0.0.1:6333/healthz` |
+| **LLM Key** | DeepSeek（或其他 OpenAI 兼容端点） | 填 `.env` 后用首页「LLM 自检」验证 |
+
+> 只想看界面？把 `.env` 里 `MOCK_LLM=true`、`MOCK_EMBEDDING=true`，只起 Qdrant 即可走通全流程（判定是固定 Mock 输出，不代表真实质量）。
+
+---
+
+## 完整启动顺序
+
+四步，顺序不能换（后一步依赖前一步的端口）。
+
+### 1️⃣ Ollama（Embedding，11434）
 
 ```powershell
-# 1. 依赖
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+ollama serve                     # 常驻；已开机自启可跳过
+ollama pull bge-m3               # 约 1.2GB
+# 自检：必须返回 1024 维（PowerShell 5.1 里 curl 是别名，要用 curl.exe）
+curl.exe -s http://127.0.0.1:11434/v1/embeddings `
+  -H "Content-Type: application/json" `
+  -d '{"model":"bge-m3","input":["链路自检"]}'
+```
 
-# 2. 配置（不提交到 git）
+### 2️⃣ Qdrant（向量库，6333）
+
+```powershell
+# 方式 A：Windows 独立 exe（无需 Docker；数据落在该目录 storage/）
+C:\Users\qianzhou\qdrant\qdrant.exe
+
+# 方式 B：Docker
+docker compose up -d
+
+# 建集合 + payload 索引（幂等，可反复执行）
+.\.venv\Scripts\python.exe scripts\init_qdrant.py
+```
+
+### 3️⃣ FastAPI（后端，8080）
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env
-#   必填：LLM_BASE_URL / LLM_API_KEY / LLM_MODEL、EMBEDDING_BASE_URL、QDRANT_URL
+#   必填：LLM_BASE_URL / LLM_API_KEY / LLM_MODEL
+#        EMBEDDING_BASE_URL=http://127.0.0.1:11434/v1、EMBEDDING_API_KEY=ollama
+#        QDRANT_URL=http://127.0.0.1:6333
 #   真实模式：MOCK_LLM=false、MOCK_EMBEDDING=false
 
-# 3. 建集合（幂等）
-.\.venv\Scripts\python.exe scripts\init_qdrant.py
-
-# 4. 起后端
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080
+# 自检：http://127.0.0.1:8080/healthz 应返回 mock_llm=false / mock_embedding=false
 ```
 
-## P5 演示（给评审 / GitHub 展示用）
+### 4️⃣ Streamlit（演示面板，8501）
 
-### 启动顺序（4 步，缺一步首页就会亮红）
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app/web/app.py --server.port 8501
+# 打开 http://127.0.0.1:8501
+```
 
-| # | 组件 | 命令 | 说明 |
+首页三张状态卡（FastAPI / Qdrant / Ollama）全绿即可开始演示；不全绿时按页面提示排查。
+
+---
+
+## 快速上手演示流程
+
+**样例数据**：`samples/live/` 下已备 1 份 JD（`job-backend-0001.json`）与 3 份中文简历
+（`resume-cn-strong/medium/weak.pdf`，分别对应"强 / 中 / 弱"匹配）。详细复现步骤见 [`docs/demo.md`](docs/demo.md)。
+
+| 步骤 | 在页面上做 | 背后发生了什么 |
+| --- | --- | --- |
+| ① 上传简历 | 「简历上传」选 `resume-cn-strong.pdf` → 解析并入库 | PDF 抽文本 → LLM 结构化 → 切 chunk → 5 路 embedding → 写 `candidates_v1` / `chunks_v1` |
+| ② 录入 JD | 「JD 录入与召回」默认已填中文 JD → ①解析 → ②入库 | LLM 抽出 requirements 与 `hard_filters`，写 `jobs_v1` |
+| ③ 召回 | ③召回候选 | 4 路向量独立检索 → Qdrant Filter 下推硬过滤 → RRF 融合 → 返回候选与片段 |
+| ④ 精判 | ④召回 + 精判 | LangGraph 逐条判定 + 证据回查，挂在 `human_review` 前 |
+| ⑤ 人工审批 | 「报告与审批」看判定与引用 → 通过并定稿 | approve 后按 `weighted_average_v1` 落 `match_reports`，生成可解释报告 |
+| ⑥ 查看评测指标 | 「评测面板」看既有产物，或勾选确认后触发 live 评测 | `run_evaluation.py --live` + `live_metrics.py`，展示 R/P/F1 与降级率、证据命中率 |
+
+命令行等价路径（不打开浏览器）：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\web_smoke.py        # 上传→入库→召回→精判→审批→查报告
+```
+
+---
+
+## 评测效果与当前局限
+
+**真实链路实跑结果**（1 个岗位 × 3 份中文简历，k=10；详见 [`docs/progress.md`](docs/progress.md) §P4.5）
+
+| 指标 | 数值 | 说明 |
+| --- | --- | --- |
+| Recall@10 | **1.0000** | 正例候选人被召回 |
+| Precision@10 | **0.5000** | 多召 1 个边界样本（TP=1 / FP=1 / FN=0） |
+| F1 | **0.6667** | macro 与 micro 一致 |
+| 精判降级率（UNKNOWN 占比） | **0.10** | 10 条判定中 1 条证据不足，未进分母 |
+| 证据命中率 | **1.00（13/13）** | 所有引用均通过 `exact-match-v1` 回查 |
+| 分数分布 | 100.0 `STRONG_MATCH` / 58.83 `WEAK_MATCH` | 平均 79.41，差值可逐条解释 |
+| 工程校验 | `pytest` **258 passed / 4 skipped**；契约 **ERROR 0 / WARN 0** | 默认全 Mock，评测/集成需显式开关 |
+
+**当前局限（如实写）**
+
+- **CPU embedding 慢**：BGE-M3 纯 CPU 推理，3 份简历入库约 2–3 分钟；批量场景必须上 GPU 或远端 embedding 服务。
+- **无鉴权 / 无多租户**：演示定位，接口裸奔，不适合直接对外。
+- **同步阻塞**：精判与 live 评测是同步请求（单个候选人 5–15s），没有任务队列，前端只能转圈等待。
+- **黄金集规模小**：真实评测只有 1 条 query（`eval/golden_set.live.json`），指标方差大，扩到 ≥100 条才有统计意义。
+- **中文硬过滤依赖精确城市名**：`basic.city` 必须与 `hard_filters.cities` 完全一致（英文简历 "Hangzhou, China" 会被过滤），跨语言归一化未做。
+- **简历 `claims` 不带证据**：解析阶段证据为空数组，证据全部由精判阶段按 chunk 回查生成，claim 层信息较薄。
+
+---
+
+## 后续 roadmap
+
+直接引用 [`docs/backlog.md`](docs/backlog.md) 的未完成条目（按优先级）：
+
+| 编号 | 事项 | 优先级 | 备注 |
 | --- | --- | --- | --- |
-| 1 | Qdrant | `C:\Users\qianzhou\qdrant\qdrant.exe`（或你的安装路径） | 独立 exe，不用 Docker；数据在 `qdrant\storage` |
-| 2 | Ollama | `ollama serve`，并确保 `ollama list` 有 `bge-m3` | 提供 `/v1/embeddings`，需 0.3.6+ |
-| 3 | FastAPI | `.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8080` | 真实模式：`MOCK_LLM=false`、`MOCK_EMBEDDING=false` |
-| 4 | 前端 | `.\.venv\Scripts\python.exe -m streamlit run app/web/app.py --server.port 8501` | 打开 http://127.0.0.1:8501 |
+| P4-05 | CI：lint + pytest + 契约校验 + Qdrant 集成测试 | P1 | 目前靠本地脚本，缺流水线 |
+| P1-08 / P4-06 | 黄金集扩到 ≥100 条 query，`--live` 常态化回归 | P1 | 当前仅 1 条真实 query |
+| P2-06 | 抽样 50 份报告人工核对幻觉率 | P1 | 目标：无证据结论为 0 |
+| P3-05 | 基础鉴权与限流 | P2 | 对外试用前必做 |
+| P5-10 | 批量评分异步化（任务队列 + 前端轮询） | P3 | 解决同步阻塞 |
+| P5-11 | 报告导出（PDF / 分享链接） | P3 | 当前仅 JSON 下载 |
+| P4-01 / P4-02 | 指标看板完善 + badcase 回流与回归集扩充 | P2 | P5 面板已覆盖部分展示 |
+| P4-03 | embedding 缓存与批量写入优化 | P2 | CPU 场景收益明显 |
+| P4-04 | 契约版本迁移方案（`*_v1` → `*_v2` 双写） | P2 | 为后续字段演进留口 |
+| P1-10 | "后过滤 vs 下推过滤"召回率对比实验 | P2 | 结论回写 ADR-0001 |
+| P3-07 / P3-08 / P3-09 | `thread_id` 复用守卫、`recall_summary` 字段更名、SqliteSaver 并发评估 | P3 | 技术债清理 |
+| P4-07 / P4-08 | 报告列表独立 schema、报告作废 / 撤回 | P3 | 依赖业务确认 |
+| P5-09 | 登录 / 多租户 / 权限 | P3 | 上生产再评估 |
 
-> 首页会分别探测 FastAPI（`/healthz`）、Qdrant（集合与 points）、Ollama（`/api/tags`），
-> 并提供两个**显式按钮**做真实自检：embedding 自检（1024 维）与 LLM 自检（一次极小 JD 解析）。
-> 默认不自检 LLM，避免演示时无谓烧 token。
+**明确不做**：扫描件 OCR、"一键拒信"、任何年龄/性别/婚育/籍贯等敏感属性推断与打分。
 
-### 页面导览
+---
 
-| 页面 | 做什么 | 走哪个接口 |
-| --- | --- | --- |
-| 首页 | 项目简介 + 三链路状态卡片 + 两个自检按钮 | `/healthz`、Qdrant `/collections`、Ollama `/api/tags` |
-| 简历上传 | 上传 PDF → 解析 + 多路向量化 + 分块入库 | `POST /resumes/ingest` |
-| JD 录入与召回 | JD 解析 → 入库 → 召回（展示每路相似度 / RRF / 硬过滤）→ 精判 | `/jobs/parse`、`/jobs/ingest`、`/match/recall`、`/match/analyze/{job_id}` |
-| 候选人列表 | 召回排序 + 判定分布 + 正式报告分数三表对齐 | `/match/sessions/{id}`、`/match/reports?job_id=` |
-| 报告与审批 | 逐条判定 + 证据原文 → approve 定稿 / re_evaluate 打回 → 可解释报告 | `/match/review/{id}`、`/match/reports/{report_id}` |
-| 评测面板 | 查看既有 `eval/reports/*.json`，或勾选确认后触发 live 评测 | 本地执行 `scripts/run_evaluation.py --live`、`scripts/live_metrics.py` |
+## 许可证
 
-### 演示动线（约 3 分钟）
-
-1. 首页看三个绿灯（后端 / Qdrant / Ollama）。
-2. 简历上传：用 `samples/live/resume-cn-strong.pdf`，拿到 `cand-*`。
-3. JD 录入：默认已填一份中文 JD → ①解析 → ②入库 → ③召回 → ④召回+精判。
-4. 报告与审批：看每个 `req-*` 的判定与证据引用 → 点"通过并定稿"。
-5. 候选人列表 / 报告详情：看总分、覆盖率、证据命中、逐条贡献分。
-6. 评测面板：直接看已有 `eval_20261205T085245Z.json`（Recall@10=1.0 / P=0.5 / F1=0.667）。
-
-### 链路自检脚本（不依赖浏览器）
-
-```powershell
-# 需要 1~3 步已启动；会真实入库、精判、审批
-.\.venv\Scripts\python.exe scripts\web_smoke.py
-# 只跑到草稿，不提交审批
-.\.venv\Scripts\python.exe scripts\web_smoke.py --no-approve
-```
-
-### 前端相关测试
-
-```powershell
-# 纯单测（打桩，不联网）：HTTP 客户端错误映射 + 展示层表格
-.\.venv\Scripts\python.exe -m pytest tests\test_web_api_client.py tests\test_web_display.py -q
-
-# 全量回归
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe scripts\validate_contracts.py
-```
-
-### 前端常见故障
-
-| 现象 | 原因 | 处理 |
-| --- | --- | --- |
-| 首页"后端离线" | uvicorn 没起 / 端口不对 | 起 FastAPI；侧边栏改 API 地址 |
-| Qdrant 红 | `qdrant.exe` 没起 | 起它；`scripts/init_qdrant.py` 建集合 |
-| Ollama 红 / embedding 失败 | 没 serve 或没 pull bge-m3 | `ollama serve`、`ollama pull bge-m3`（0.3.6+） |
-| 精判 422 `CONTRACT_VALIDATION_FAILED` | JD 缺公司名等必填，或简历文本层是乱码 | 补全 JD；换可提取文本的 PDF |
-| 精判很慢 / 超时 | 真实 LLM 推理型模型 + CPU embedding | 提高 `ATM_WEB_TIMEOUT`，或减少"本次精判候选人数" |
-| 报告 404 | 还没 approve | 先审批；或到"JD 页"重跑精判 |
-
-## 接口
-
-完整请求/响应与错误码见 [`docs/api.md`](docs/api.md)；契约原文在 [`docs/contracts/`](docs/contracts)。
-
-```
-POST /resumes/ingest          POST /match/analyze/{job_id}     GET  /match/reports/{report_id}
-POST /resumes/parse           GET  /match/sessions/{thread_id}  GET  /match/reports?job_id=
-POST /jobs/parse              POST /match/review/{thread_id}
-POST /jobs/ingest             POST /match/recall
-POST /evidence/verify         GET  /healthz
-```
-
-## 目录结构
-
-```
-app/
-  api/         FastAPI 路由（薄层，业务在 service）
-  ingest/      简历/JD 解析、切块、Qdrant 写入
-  match/       召回（多路 + RRF + Filter 下推）
-  agent/       LangGraph 精判状态机与 HITL
-  evidence/    证据回查
-  report/      打分、报告装配与持久化
-  evaluation/  评测指标
-  web/         P5 Streamlit 演示前端（api_client / display / views）
-docs/          ADR、契约、API、进度与 backlog
-scripts/       init_qdrant / live_ingest / run_evaluation / live_metrics / web_smoke
-samples/       样例 job 与中文简历 PDF
-eval/          黄金集与评测产物（eval/reports/*.json 不入库）
-```
-
-## 阶段与验收
-
-P0 契约 → P1 检索底座 → P2 召回 → P3 精判 HITL → P4 报告与评测 → P4.5 真实链路 → **P5 演示前端**。
-逐阶段验收记录见 [`docs/progress.md`](docs/progress.md)，真实链路数字见同文件「P4.5 实跑结果」。
-
-当前基线：`pytest` **258 passed / 4 skipped**、`validate_contracts.py` **ERROR 0 / WARN 0**。
-
-## 已知限制
-
-- 单机演示：无鉴权、无多租户、无并发限流；sqlite 存储，不适合生产写入量。
-- 黄金集只有 1 条真实 query，评测指标方差大；扩到 ≥100 条才有统计意义。
-- 中文硬过滤依赖 `basic.city` 精确等于中文城市名，跨语言/别名归一化尚未实现。
-- 简历解析阶段的 `claims` 不产出证据（证据由精判阶段按 chunk 回查），`claims` 本身信息较薄。
+本项目采用 **MIT License**，详见 [`LICENSE`](LICENSE)。

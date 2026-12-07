@@ -57,6 +57,12 @@ uploads/
 *.temp
 *.log
 
+# ---------- 进程号 / 本地服务数据（演示脚本可能落盘）----------
+*.pid
+*.pid.lock
+.streamlit/
+qdrant_storage/
+
 # ---------- 编辑器 / 操作系统 ----------
 .idea/
 .vscode/
