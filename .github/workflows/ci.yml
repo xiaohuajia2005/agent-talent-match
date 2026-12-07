@@ -90,10 +90,15 @@ jobs:
       - name: 创建 venv 并安装依赖
         run: |
           python -m venv .venv
-          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          # 关键：本步骤内部必须激活 venv，否则 pip 会把依赖装进系统 Python，
+          # 后续步骤 prepend 了 .venv/bin 反而拿到一个空环境（会 ModuleNotFoundError）
+          . .venv/bin/activate
           python -m pip install --upgrade pip
           # requirements-dev.txt 用 -r 带上 requirements.txt，并补充 pytest / httpx
           python -m pip install -r requirements-dev.txt
+          # 供后续每个 step 使用（GITHUB_PATH 只对之后的步骤生效）
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          python -c "import httpx, pytest, fastapi, qdrant_client; print('[ok] venv 依赖就位')"
 
       - name: 记录环境（排障用）
         run: |
