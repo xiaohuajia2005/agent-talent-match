@@ -1,4 +1,4 @@
-"""首页：项目简介 + 三链路状态卡片（只读探针，不消耗 LLM token）。"""
+"""首页：项目定位 + 链路状态自检（技术细节收进折叠块，访客先看价值）。"""
 
 from __future__ import annotations
 
@@ -7,115 +7,128 @@ import time
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.components import chips, page_header, section, status_card
 from app.web.config import WebConfig
 from app.web.display import safe_json
 
 
-def _card(title: str, ok: bool | None, body: list[str]) -> None:
-    icon = "🟢" if ok else ("🔴" if ok is False else "⚪")
-    st.markdown(f"**{icon} {title}**")
-    for line in body:
-        st.caption(line)
+def _collection_summary(summary: dict) -> str:
+    """集合 → 人话：简历份数 / 原文片段 / 岗位数。"""
+    collections = summary.get("collections") or {}
+    parts = []
+    labels = {
+        "candidates_v1": "简历",
+        "chunks_v1": "原文片段",
+        "jobs_v1": "岗位",
+    }
+    for name, label in labels.items():
+        if name in collections:
+            value = collections.get(name)
+            parts.append(f"{label} {value if value is not None else '?'}")
+    if not parts:
+        return "已连接，暂无集合"
+    return " · ".join(parts)
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
-    st.title("🧭 AI 人才匹配 · 演示")
-    st.caption("FastAPI + Qdrant 多路召回 + LangGraph 精判 + HITL 人工审批 + 可解释 MatchReport")
-
-    st.markdown(
-        """
-**这条链路做什么**：把简历和 JD 都变成结构化对象 → 四路命名向量召回并用 RRF 融合 →
-LLM 逐条判定岗位要求是否被证据支撑 → 人工审批闸门 → 落一份可解释的匹配报告。
-
-**演示关注点**：召回可解释（每路相似度与排名都保留）、判定可追溯（每条 MET 都必须有原文引用且通过回查）、
-分数可复算（`weighted_average_v1`，UNKNOWN 不进分母）。
-        """
+    page_header(
+        "AI 人才匹配 Agent｜简历-JD 可解释匹配",
+        "基于 FastAPI + Qdrant 多路向量召回 + RRF 融合 + LangGraph 精判 + HITL 人工审批，"
+        "输出带证据溯源的加权匹配报告。",
+        eyebrow="Talent Match Agent",
     )
 
-    st.subheader("链路状态自检")
-    if st.button("重新检测", type="primary"):
-        st.session_state.pop("health_probe", None)
-        st.session_state.pop("worker_probe", None)
+    chips(
+        [
+            ("4 路命名向量召回", "info"),
+            ("RRF 融合", "info"),
+            ("LangGraph 状态机", "idle"),
+            ("逐条证据回查", "ok"),
+            ("人工审批闸门", "warn"),
+        ]
+    )
 
-    col_api, col_qdrant, col_ollama, col_llm = st.columns(4)
+    st.markdown(
+        '<div class="atm-line" style="margin:14px 0 4px">'
+        "简历与 JD 先被结构化，再从四个语义维度分别检索、按 RRF 融合排序；"
+        "LLM 逐条判断岗位要求是否被原文证据支撑，人工审批后才生成可复算的加权得分。"
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
-    # --- FastAPI ---
+    # ---------------- 链路状态 ----------------
+    section("链路状态", "四个依赖服务的实时连通性；全部绿色即可完整走一遍演示。")
+    if st.button("重新检测", type="primary", width="content"):
+        for key in ("embed_probe", "llm_probe"):
+            st.session_state.pop(key, None)
+        st.rerun()
+
     health: dict | None = None
-    with col_api:
+    c1, c2, c3, c4 = st.columns(4)
+
+    with c1:
         try:
             health = api.healthz()
-            _card(
+            status_card(
                 "FastAPI",
+                "业务接口服务",
                 True,
-                [f"{health.get('app')} v{health.get('version')}", f"暴露接口：{config.api_base_url}"],
+                [f"v{health.get('version')} · 已连接"],
             )
-        except ApiError as exc:
-            _card("FastAPI", False, ["连不上后端", exc.hint or str(exc)])
+        except ApiError:
+            status_card("FastAPI", "业务接口服务", False, ["连不上后端 · 先启动 uvicorn"])
 
-    # --- Qdrant ---
-    with col_qdrant:
+    with c2:
         try:
             summary = api.qdrant_summary()
-            collections = summary.get("collections") or {}
-            body = [f"{name}：{points if points is not None else '?'} points" for name, points in collections.items()]
-            _card("Qdrant", True, body or ["已连接，但还没有集合"])
-        except ApiError as exc:
-            _card("Qdrant", False, ["向量库不可用", exc.hint or str(exc)])
+            status_card("Qdrant", "向量库，存放简历、岗位片段", True, [_collection_summary(summary)])
+        except ApiError:
+            status_card("Qdrant", "向量库，存放简历、岗位片段", False, ["向量库不可用"])
 
-    # --- Ollama / Embedding ---
-    with col_ollama:
+    with c3:
         probe = st.session_state.get("embed_probe")
         try:
             status = api.ollama_status()
-            body = [f"{config.embedding_model}：{'已安装' if status.get('installed') else '未找到'}"]
-            if status.get("models"):
-                body.append("模型：" + "、".join(status["models"][:4]))
+            installed = bool(status.get("installed"))
+            lines = ["bge-m3 已就绪" if installed else "bge-m3 未找到"]
             if probe:
-                body.append(f"自检：{probe.get('dims')} 维 / {probe.get('elapsed')}s")
-            _card("Ollama（bge-m3）", status.get("installed"), body)
-        except ApiError as exc:
-            _card("Ollama（bge-m3）", False, ["Embedding 服务不可用", exc.hint or str(exc)])
+                lines.append(f"自检通过 · {probe.get('dims')} 维 / {probe.get('elapsed')}s")
+            status_card("Ollama", "向量化模型（bge-m3）", installed, lines)
+        except ApiError:
+            status_card("Ollama", "向量化模型（bge-m3）", False, ["Embedding 服务不可用"])
 
-    # --- LLM ---
-    with col_llm:
-        mock_llm = (health or {}).get("mock_llm")
+    with c4:
+        llm_probe = st.session_state.get("llm_probe")
         if health is None:
-            _card("LLM 后端", None, ["随 FastAPI 一起检测"])
-        elif mock_llm:
-            _card("LLM 后端", False, ["当前是 MockLLM（MOCK_LLM=true）", "演示真实精判请置 MOCK_LLM=false"])
+            status_card("LLM", "岗位要求判定、证据抽取", None, ["随 FastAPI 一起检测"])
+        elif health.get("mock_llm"):
+            status_card("LLM", "岗位要求判定、证据抽取", False, ["当前为 Mock 模式", "演示真实精判请置 MOCK_LLM=false"])
         else:
-            probe = st.session_state.get("llm_probe")
-            body = ["真实后端（降级链：llm-env → qwen3-flash → seed-2.0-lite → deepseek-flash）"]
-            body.append(
-                f"最近一次解析：{probe.get('elapsed')}s / {probe.get('requirements')} 条要求"
-                if probe
-                else "未探测（避免消耗 token）"
-            )
-            _card("LLM 后端", None if probe is None else True, body)
+            lines = ["真实后端已配置"]
+            if llm_probe:
+                lines.append(f"自检通过 · {llm_probe.get('elapsed')}s / {llm_probe.get('requirements')} 条要求")
+            status_card("LLM", "岗位要求判定、证据抽取", True if llm_probe else None, lines)
 
-    st.divider()
-    left, right = st.columns([1, 1])
-    with left:
-        st.markdown("**Embedding 自检（会真跑一次 bge-m3）**")
-        st.caption("调用 Ollama 的 `/v1/embeddings`，确认维度为 1024。首次加载模型可能 10s 以上。")
-        if st.button("跑一次 embedding 自检"):
+    # ---------------- 自检动作 ----------------
+    b1, b2 = st.columns(2)
+    with b1:
+        if st.button("Embedding 自检", width="content"):
             with st.spinner("调用 bge-m3 …"):
                 try:
                     st.session_state["embed_probe"] = api.embedding_probe()
-                    st.success(f"通过：{st.session_state['embed_probe']}")
+                    st.success("Embedding 可用（1024 维）")
                 except ApiError as exc:
                     st.error(exc.user_text())
-    with right:
-        st.markdown("**LLM 自检（会消耗一次极小请求）**")
-        st.caption("用一段 3 行 JD 走 `/jobs/parse`，验证 Key、网络与 JSON 输出。")
-        if st.button("跑一次 LLM 自检"):
+            st.rerun()
+    with b2:
+        if st.button("LLM 自检", width="content"):
             demo_text = (
                 "公司：合肥演示科技有限公司\n"
                 "岗位：Python 后端工程师\n"
                 "要求：3 年以上 Python 经验，熟悉 FastAPI 与向量检索。\n"
                 "地点：合肥"
             )
-            with st.spinner("调用真实 LLM 解析 JD …"):
+            with st.spinner("让 LLM 解析一段极短 JD …"):
                 started = time.perf_counter()
                 try:
                     parsed = api.parse_job(demo_text, job_id="job-web-probe")
@@ -123,26 +136,47 @@ LLM 逐条判定岗位要求是否被证据支撑 → 人工审批闸门 → 落
                     st.session_state["llm_probe"] = {
                         "elapsed": round(time.perf_counter() - started, 2),
                         "requirements": len(job.get("requirements") or []),
-                        "title": (job.get("basic") or {}).get("title"),
                     }
-                    st.success(
-                        f"通过：{st.session_state['llm_probe']['elapsed']}s，"
-                        f"{st.session_state['llm_probe']['requirements']} 条要求"
-                    )
+                    st.success("LLM 可用")
                 except ApiError as exc:
                     st.error(exc.user_text())
+            st.rerun()
 
-    with st.expander("原始健康检查响应"):
-        st.code(safe_json(health or {"status": "unavailable"}), language="json")
-
-    st.divider()
     st.markdown(
-        """
-**演示启动顺序**（详见 README「P5 演示」）：
-
-1. `qdrant.exe`（本机 6333）
-2. `ollama serve`（本机 11434，已 pull bge-m3）
-3. `uvicorn app.main:app --port 8080`（真实模式：`MOCK_LLM=false`、`MOCK_EMBEDDING=false`）
-4. `.\run_web.ps1`（等价于 `streamlit run app/web/app.py --server.port 8502`）
-        """
+        '<div class="atm-hint">Embedding 自检会真跑一次 bge-m3（首次加载约 10s）；'
+        "LLM 自检会消耗一次极小的解析请求。</div>",
+        unsafe_allow_html=True,
     )
+
+    # ---------------- 下一步 ----------------
+    st.divider()
+    left, right = st.columns([3, 2])
+    with left:
+        st.markdown("**建议的演示动线**")
+        st.markdown(
+            "1. 上传一份简历 → 写入人才库\n"
+            "2. 录入 JD → 检索人才库 → 多路召回\n"
+            "3. 逐条精判 → 查看可解释报告 → 人工审批\n"
+            "4. 评测面板查看 Recall / Precision / F1"
+        )
+    with right:
+        if st.button("开始演示：上传简历 →", type="primary", width="stretch"):
+            st.session_state["page"] = "简历上传"
+            st.rerun()
+
+    # ---------------- 技术细节 ----------------
+    with st.expander("项目说明（架构 / 打分口径 / 启动顺序）", expanded=False):
+        st.markdown(
+            """
+**数据流**：简历 PDF → 解析结构体 + 分块 → 4 路命名向量写入 `candidates_v1` / `chunks_v1`；
+JD → 结构化（requirements + 硬过滤）→ 召回（Qdrant Filter 下推 + RRF）→ LangGraph 逐条精判 →
+`human_review` 闸门 → approve 后按 `weighted_average_v1` 落 `match_reports`。
+
+**打分口径**：`weighted_average_v1`，MET=1.0 / PARTIALLY_MET=0.5 / UNMET=0，UNKNOWN 不进分母，
+总分 = Σ(权重×分值)/Σ权重；每条 MET 必须带原文引用且通过回查（`exact-match-v1`）。
+
+**启动顺序**：`ollama serve` → `qdrant.exe` → `uvicorn app.main:app --port 8080` → `\\run_web.ps1`。
+            """
+        )
+        st.caption("健康检查原始响应")
+        st.code(safe_json(health or {"status": "unavailable"}, 1200), language="json")

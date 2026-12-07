@@ -310,3 +310,88 @@ def metrics_snapshot_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
         {"指标": "要求条数 / UNKNOWN 条数", "值": f"{counts.get('requirements')} / {counts.get('unknown')}"},
         {"指标": "证据条数 / 已验证", "值": f"{counts.get('evidences')} / {counts.get('verified_evidences')}"},
     ]
+
+
+# ---------- 候选人卡片（P5 展示重构） ----------
+RECOMMENDATION_TONE: dict[str, str] = {
+    "STRONG_MATCH": "ok",
+    "MATCH": "ok",
+    "WEAK_MATCH": "warn",
+    "NO_MATCH": "err",
+    "INSUFFICIENT_EVIDENCE": "idle",
+}
+
+VERDICT_TONE: dict[str, str] = {
+    "MET": "ok",
+    "PARTIALLY_MET": "warn",
+    "UNMET": "err",
+    "UNKNOWN": "idle",
+}
+
+
+def _candidate_requirements(candidate: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """草稿用 requirement_verdicts，正式报告用 requirement_scores。"""
+    candidate = candidate or {}
+    return list(candidate.get("requirement_scores") or candidate.get("requirement_verdicts") or [])
+
+
+def card_badge(
+    report_candidate: dict[str, Any] | None,
+    draft_candidate: dict[str, Any] | None,
+) -> tuple[str, str]:
+    """候选卡片的匹配标签与配色：已定稿看 recommendation，未定稿看是否已精判。"""
+    if report_candidate and report_candidate.get("recommendation"):
+        reco = str(report_candidate["recommendation"])
+        meta = RECOMMENDATION_META.get(reco, {})
+        return meta.get("label", reco), RECOMMENDATION_TONE.get(reco, "idle")
+    if draft_candidate:
+        return "待审批", "warn"
+    return "待精判", "idle"
+
+
+def verdict_summary_chips(candidate: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """[('满足 3', 'ok'), ('部分 1', 'warn'), ('证据不足 2', 'idle')]；没有精判结果时为空。"""
+    counts = (candidate or {}).get("verdict_counts") or {}
+    chips: list[tuple[str, str]] = []
+    for verdict, label in (("MET", "满足"), ("PARTIALLY_MET", "部分"), ("UNMET", "不满足"), ("UNKNOWN", "证据不足")):
+        value = counts.get(verdict)
+        if value:
+            chips.append((f"{label} {value}", VERDICT_TONE[verdict]))
+    return chips
+
+
+def evidence_highlights(candidate: dict[str, Any] | None, limit: int = 2) -> list[dict[str, Any]]:
+    """挑出最有说服力的证据：优先已验证、其次 MET，用于候选卡片直接展示。"""
+    highlights: list[dict[str, Any]] = []
+    for req in _candidate_requirements(candidate):
+        for ev in req.get("evidences") or []:
+            quote = ev.get("quote")
+            if not quote:
+                continue
+            highlights.append(
+                {
+                    "requirement_id": req.get("requirement_id"),
+                    "verdict": req.get("verdict"),
+                    "quote": short(quote, 180),
+                    "verified": bool(ev.get("verified")),
+                }
+            )
+    highlights.sort(key=lambda h: (not h["verified"], h["verdict"] != "MET"))
+    return highlights[:limit]
+
+
+def gap_requirements(candidate: dict[str, Any] | None, limit: int = 4) -> list[dict[str, Any]]:
+    """「哪里没覆盖」：UNKNOWN / UNMET / PARTIALLY_MET 逐条列出。"""
+    gaps = []
+    for req in _candidate_requirements(candidate):
+        verdict = req.get("verdict")
+        if verdict in {"UNKNOWN", "UNMET", "PARTIALLY_MET"}:
+            gaps.append(
+                {
+                    "requirement_id": req.get("requirement_id"),
+                    "verdict": verdict,
+                    "label": verdict_label(verdict),
+                    "text": short(req.get("requirement_text") or "", 60),
+                }
+            )
+    return gaps[:limit]

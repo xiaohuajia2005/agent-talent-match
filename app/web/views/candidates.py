@@ -1,154 +1,219 @@
-"""候选人列表页：召回结果 + 精判判定分布 + 正式报告分数（有则合并展示）。"""
+"""候选结果列表：召回排序 + 精判结论 + 证据引用，卡片式一眼判强弱。"""
 
 from __future__ import annotations
 
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.components import chips, page_header, section
 from app.web.config import WebConfig
 from app.web.display import (
-    fmt_score,
+    card_badge,
+    evidence_highlights,
+    fmt_ratio,
+    gap_requirements,
     recall_filter_line,
-    recall_rows,
-    recommendation_label,
+    report_requirement_rows,
+    requirement_label_map,
     short,
     verdict_label,
+    verdict_rows,
+    verdict_summary_chips,
 )
+from app.web.library import mask_id
 
 
-def _draft_by_candidate(session_payload: dict | None) -> dict[str, dict]:
-    if not session_payload:
-        return {}
-    draft = session_payload.get("draft") or {}
+def _draft_map(session_payload: dict | None) -> dict[str, dict]:
+    draft = (session_payload or {}).get("draft") or {}
     return {c.get("candidate_id"): c for c in draft.get("candidates") or []}
 
 
-def _report_by_candidate(report: dict | None) -> dict[str, dict]:
-    if not report:
-        return {}
-    return {c.get("candidate_id"): c for c in report.get("candidates") or []}
+def _report_map(report: dict | None) -> dict[str, dict]:
+    return {c.get("candidate_id"): c for c in (report or {}).get("candidates") or []}
+
+
+def _candidate_meta(item: dict) -> dict:
+    info = item.get("payload") or {}
+    skills = info.get("skill_names") or []
+    return {
+        "city": info.get("city") or "—",
+        "years": info.get("years_experience"),
+        "skills": "、".join(skills[:4]) or "—",
+    }
+
+
+def _render_card(item: dict, draft: dict | None, scored: dict | None, req_texts: dict[str, str]) -> None:
+    meta = _candidate_meta(item)
+    cid = item.get("candidate_id")
+    label, tone = card_badge(scored, draft)
+    score = (scored or {}).get("total_score")
+
+    with st.container(border=True):
+        left, mid, right = st.columns([1.05, 1.5, 3.1])
+
+        with left:
+            if score is None:
+                st.markdown(
+                    '<div class="atm-score" style="color:#98A2B3;font-size:1.5rem">待评</div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    f'<div class="atm-score">{float(score):.1f}<small>/ 100</small></div>',
+                    unsafe_allow_html=True,
+                )
+            chips([(label, tone)] +
+                  ([("需人工复核", "warn")] if (draft or scored or {}).get("needs_manual_check") else []))
+
+        with mid:
+            st.markdown(
+                f'<div class="atm-card-title">#{item.get("rank")} {mask_id(cid)}</div>'
+                f'<div class="atm-hint">{meta["city"]} · '
+                f'{"年限未知" if meta["years"] is None else f"{meta['years']:.0f} 年"} · RRF {item.get("rrf_score", 0):.4f}</div>'
+                f'<div class="atm-line" style="margin-top:8px">{meta["skills"]}</div>',
+                unsafe_allow_html=True,
+            )
+            counts = verdict_summary_chips(draft)
+            if counts:
+                chips(counts)
+            elif scored:
+                st.caption("该候选人没有逐条判定明细")
+
+        with right:
+            highlights = evidence_highlights(scored or draft, limit=2)
+            if highlights:
+                for hl in highlights:
+                    st.markdown(
+                        f'<div class="atm-quote"><div class="atm-hint">'
+                        f'{verdict_label(hl["verdict"])} · {hl["requirement_id"]}'
+                        f'{" · 已回查" if hl["verified"] else ""}</div>{hl["quote"]}</div>',
+                        unsafe_allow_html=True,
+                    )
+            else:
+                st.markdown('<div class="atm-hint">暂无证据片段：先跑一次「召回 + 精判」。</div>', unsafe_allow_html=True)
+
+        gaps = gap_requirements(scored or draft, limit=3)
+        if gaps:
+            st.markdown(
+                '<div class="atm-hint">待补强：'
+                + "；".join(f'{g["requirement_id"]} {g["label"]}' for g in gaps)
+                + "</div>",
+                unsafe_allow_html=True,
+            )
+
+        with st.expander("展开完整可解释报告", expanded=False):
+            if scored:
+                stats = scored.get("stats") or {}
+                m1, m2, m3, m4 = st.columns(4)
+                m1.metric("覆盖要求", f"{stats.get('scored', 0)}/{stats.get('requirements', 0)}")
+                m2.metric("覆盖率", fmt_ratio(stats.get("coverage")))
+                m3.metric("证据命中", f"{stats.get('verified_evidences', 0)}/{stats.get('evidences', 0)}")
+                m4.metric("需人工复核", "是" if scored.get("needs_manual_check") else "否")
+                if scored.get("risk_flags"):
+                    st.warning("风险标记：" + "、".join(scored["risk_flags"]))
+                st.dataframe(report_requirement_rows(scored), hide_index=True, width="stretch")
+                for requirement in scored.get("requirement_scores") or []:
+                    st.markdown(
+                        f'{verdict_label(requirement.get("verdict"))} · `{requirement.get("requirement_id")}` '
+                        f'（权重 {requirement.get("weight")}，贡献 {requirement.get("points")} 分）— '
+                        f'{short(requirement.get("requirement_text"), 90)}'
+                    )
+                    for ev in requirement.get("evidences") or []:
+                        st.markdown(
+                            f'<div class="atm-quote"><div class="atm-hint">'
+                            f'{"✅ 已回查" if ev.get("verified") else "⚠️ 未通过回查"} · '
+                            f'{ev.get("chunk_id")} · {ev.get("start_offset")}–{ev.get("end_offset")}'
+                            f'</div>{short(ev.get("quote"), 400)}</div>',
+                            unsafe_allow_html=True,
+                        )
+            elif draft:
+                st.markdown(f'**精判摘要**：{draft.get("summary") or "（无摘要）"}')
+                st.dataframe(verdict_rows(draft, req_texts), hide_index=True, width="stretch")
+                for verdict in draft.get("requirement_verdicts") or []:
+                    st.markdown(
+                        f'{verdict_label(verdict.get("verdict"))} · `{verdict.get("requirement_id")}` '
+                        f'— {short(verdict.get("rationale"), 140)}'
+                    )
+                    for ev in verdict.get("evidences") or []:
+                        st.markdown(
+                            f'<div class="atm-quote"><div class="atm-hint">'
+                            f'{"✅ 已回查" if ev.get("verified") else "⚠️ 未通过回查"} · {ev.get("chunk_id")}'
+                            f'</div>{short(ev.get("quote"), 300)}</div>',
+                            unsafe_allow_html=True,
+                        )
+            else:
+                st.info("这位候选人还没精判：回「JD 录入 & 人才库检索」点一次「召回 + 精判」。")
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
-    st.title("👥 候选人列表")
-    st.caption("同一张表里对齐三件事：召回排序（RRF）、精判判定分布（HITL 草稿）、正式报告分数（审批后）。")
+    page_header(
+        "候选结果列表",
+        "每条卡片给出匹配分、匹配标签与命中证据；展开可看逐条要求的判定与原文引用。",
+        eyebrow="Step 3 · 结果",
+    )
 
     recall = st.session_state.get("recall")
     session_payload = st.session_state.get("session")
-    thread_id = st.session_state.get("thread_id")
     report = st.session_state.get("report")
+    thread_id = st.session_state.get("thread_id")
 
-    top = st.columns([2, 1, 1])
+    top = st.columns([3, 1, 1])
     with top[0]:
-        st.caption("当前岗位：" + (st.session_state.get("job_id") or "（还没有）"))
+        st.markdown(
+            f'<div class="atm-hint">当前岗位：{st.session_state.get("job_id") or "—"}'
+            + (f' · 会话 {thread_id}' if thread_id else "")
+            + "</div>",
+            unsafe_allow_html=True,
+        )
     with top[1]:
-        if st.button("刷新会话/报告"):
+        if st.button("刷新结果", width="content"):
             if thread_id:
                 try:
-                    session_payload = api.session(thread_id)
-                    st.session_state["session"] = session_payload
+                    st.session_state["session"] = api.session(thread_id)
                 except ApiError as exc:
-                    st.error(exc.user_text())
+                    st.warning(exc.user_text())
             job_id = st.session_state.get("job_id")
             if job_id:
                 try:
                     listing = api.reports(job_id, limit=5)
                     reports = listing.get("reports") or []
                     if reports:
+                        st.session_state["report_id"] = reports[0]["report_id"]
                         st.session_state["report"] = api.report(reports[0]["report_id"])
-                        report = st.session_state["report"]
-                except ApiError as exc:
-                    st.warning(exc.user_text())
+                except ApiError:
+                    pass
             st.rerun()
     with top[2]:
-        if st.button("去 JD 页"):
-            st.session_state["page"] = "JD 录入与召回"
+        if st.button("返回检索", width="content"):
+            st.session_state["page"] = "JD 录入 & 人才库检索"
             st.rerun()
 
     if not recall:
-        st.info("还没有召回结果。到「JD 录入与召回」解析 JD 并召回一次。")
-        job_id = st.text_input("或直接按岗位 ID 查历史报告", value=st.session_state.get("job_id", ""))
-        if job_id and st.button("查询报告列表"):
-            try:
-                listing = api.reports(job_id, limit=20)
-                reports = listing.get("reports") or []
-                st.dataframe(
-                    [
-                        {
-                            "报告": r.get("report_id"),
-                            "审批": r.get("approval_status"),
-                            "候选人数": len(r.get("candidates") or []),
-                            "批准时间": r.get("approved_at"),
-                        }
-                        for r in reports
-                    ],
-                    hide_index=True,
-                )
-            except ApiError as exc:
-                st.error(exc.user_text())
+        st.info("还没有召回结果。先到「JD 录入 & 人才库检索」解析 JD 并检索一次。")
+        if st.button("去录入 JD →", type="primary"):
+            st.session_state["page"] = "JD 录入 & 人才库检索"
+            st.rerun()
         return
 
-    st.caption("硬过滤：" + recall_filter_line(recall))
-    draft_map = _draft_by_candidate(session_payload)
-    report_map = _report_by_candidate(report)
+    section("召回概览", "排序来自 4 路命名向量 + RRF；判定来自 LangGraph 精判。")
+    stats = recall.get("stats") or {}
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("召回候选", stats.get("returned", len(recall.get("candidates") or [])))
+    m2.metric("融合前候选", stats.get("candidates_fused"))
+    m3.metric("附带原文块", stats.get("chunks_attached"))
+    m4.metric("精判状态", "已精判" if session_payload else "待精判")
+    st.markdown(f'<div class="atm-hint">硬过滤：{recall_filter_line(recall)}</div>', unsafe_allow_html=True)
 
-    rows = []
-    for item in recall_rows(recall):
-        cid = item["候选人"]
-        draft = draft_map.get(cid)
-        scored = report_map.get(cid)
-        counts = (draft or {}).get("verdict_counts") or {}
-        rows.append(
-            {
-                "排名": item["排名"],
-                "候选人": cid,
-                "城市": item["城市"],
-                "年限": item["年限"],
-                "技能（前 4）": item["技能（前 4）"],
-                "RRF": item["RRF"],
-                "判定（满足/部分/不足）": (
-                    f"{counts.get('MET', 0)} / {counts.get('PARTIALLY_MET', 0)} / {counts.get('UNKNOWN', 0)}"
-                    if draft
-                    else "待精判"
-                ),
-                "总分": fmt_score(scored.get("total_score")) if scored else "—",
-                "等级": recommendation_label(scored.get("recommendation")) if scored else "待审批",
-            }
-        )
-    st.dataframe(rows, hide_index=True)
+    draft_map = _draft_map(session_payload)
+    report_map = _report_map(report)
+    req_texts = requirement_label_map(st.session_state.get("parsed_job"))
 
-    if session_payload:
-        st.divider()
-        st.subheader("精判判定分布")
-        draft = session_payload.get("draft") or {}
-        st.caption(f"会话 {thread_id} · 状态 {session_payload.get('status')}")
-        stats = draft.get("stats") or {}
-        cols = st.columns(5)
-        cols[0].metric("候选人", stats.get("candidates"))
-        cols[1].metric("要求条数", stats.get("requirements"))
-        cols[2].metric("满足", stats.get("MET"))
-        cols[3].metric("部分满足", stats.get("PARTIALLY_MET"))
-        cols[4].metric("证据不足", stats.get("UNKNOWN"))
-        st.caption(
-            f"证据 {stats.get('evidences')} 条，其中通过回查 {stats.get('verified_evidences')} 条"
-            f"（命中率 {stats.get('verified_evidences', 0) / max(1, stats.get('evidences', 1)):.0%}）"
-        )
-
-        for cand in draft.get("candidates") or []:
-            with st.expander(f"{cand.get('candidate_id')} · {short(cand.get('summary'), 80)}"):
-                st.write(cand.get("summary") or "（无摘要）")
-                for verdict in cand.get("requirement_verdicts") or []:
-                    st.markdown(
-                        f"{verdict_label(verdict.get('verdict'))} · `{verdict.get('requirement_id')}` "
-                        f"— {short(verdict.get('rationale'), 140)}"
-                    )
+    for item in recall.get("candidates") or []:
+        cid = item.get("candidate_id")
+        _render_card(item, draft_map.get(cid), report_map.get(cid), req_texts)
 
     if report_map:
         st.divider()
-        st.subheader("正式报告分数（approve 之后）")
-        st.caption(f"报告 {report.get('report_id')} · 审批状态 {report.get('approval_status')}")
-        if st.button("查看可解释报告详情 →"):
-            st.session_state["page"] = "报告与审批"
+        if st.button("去审批页查看正式报告 →", type="primary"):
+            st.session_state["page"] = "匹配报告与人工审批"
             st.rerun()
-
-    st.caption(f"API {config.api_base_url}")
