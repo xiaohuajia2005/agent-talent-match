@@ -1,6 +1,18 @@
 # agent-talent-match
 
+<!-- CI 徽章用仓库相对路径（../../actions/...），不写死 owner/repo，fork 后自动指向自己的 main 分支 -->
+[![CI](../../actions/workflows/ci.yml/badge.svg?branch=main)](../../actions/workflows/ci.yml)
+
 > 简历-JD 可解释匹配 Agent：招聘方看到的每个分数，都能落回简历原文的某一句。
+
+**项目亮点**
+
+- **多路向量召回**：FastAPI + Qdrant，候选人 5 路 / 岗位 4 路命名向量独立检索，RRF 融合，硬过滤 100% 下推 Filter 层。
+- **有状态 Agent 与 HITL**：LangGraph 编排 `interrupt_before(human_review)` 人工审批闸门，SQLite checkpoint + `thread_id` 跨请求恢复。
+- **可解释人才匹配**：每条判定绑定 `chunk_id` + 原文 `quote` + 起止偏移，程序回查原文不通过即不计分。
+- **评测可审计**：报告带 `provenance` 溯源，live 模式前置检查失败即快速失败，离线黄金集基线可复算。
+- **自带门禁**：JSON Schema 契约校验 + 280 passed / 4 skipped 单测 + 四个 GitHub Actions 门禁（契约 / 语法 / 单测 / 离线评测）。
+
 ## naive 单向量匹配的两个硬伤
 
 - **技能被长文本稀释**：整份简历压成一个向量，技能、项目、年限混在一起算一个相似度。一个"6 年 Python 微服务"的人，可能因为简历写得长、段落杂而排在一位"关键词堆得多"的人后面。
