@@ -60,7 +60,12 @@ uploads/
 # ---------- 进程号 / 本地服务数据（演示脚本可能落盘）----------
 *.pid
 *.pid.lock
-.streamlit/
+# .streamlit 下只提交主题配置（config.toml），其余运行态文件忽略
+.streamlit/*
+!.streamlit/config.toml
+
+# 素材原始大图（PNG）不入库，只提交压缩后的 webp 与 svg
+assets/img/raw/
 qdrant_storage/
 
 # ---------- 编辑器 / 操作系统 ----------

@@ -1,4 +1,10 @@
-"""匹配报告与人工审批：模型判定 → 人工决策（HITL）→ 正式可解释报告。"""
+"""匹配报告与人工审批：模型判定 → 人工决策（HITL）→ 正式可解释报告。
+
+视觉约定（docs/frontend-style.md）：
+- 每条结论用判定徽章 + 置信度 + 证据引文；点「看原文」才展开，命中句用 <mark> 高亮；
+- 未通过回查的证据用警示徽章，并说明「不计入证据命中 / 可能整条降级为 UNKNOWN」；
+- 页面不写自己的 <style>，所有样式来自 assets/css/global.css。
+"""
 
 from __future__ import annotations
 
@@ -8,7 +14,16 @@ from datetime import datetime
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
-from app.web.components import chips, page_header, section
+from app.web.components import (
+    badge_html,
+    chips,
+    confidence_html,
+    empty_state,
+    page,
+    quote_html,
+    section,
+    verified_badge_html,
+)
 from app.web.config import WebConfig
 from app.web.display import (
     SESSION_STATUS_META,
@@ -52,19 +67,83 @@ def _log_review(decision: str, note: str, *, thread_id: str | None, report_id: s
     )
 
 
-def _render_evidences(evidences: list[dict]) -> None:
+# ---------------- 证据与结论 ----------------
+def _evidence_meta(ev: dict) -> str:
+    return (
+        f'{ev.get("chunk_id")} · 偏移 {ev.get("start_offset")}–{ev.get("end_offset")}'
+        f' · 相似度 {ev.get("score") if ev.get("score") is not None else "—"}'
+    )
+
+
+def _render_evidences(evidences: list[dict], *, highlight: bool = True) -> None:
     if not evidences:
-        st.markdown('<div class="atm-hint">本条没有可用证据（UNMET / UNKNOWN 允许为空）。</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="atm-hint">本条没有可用证据（UNMET / UNKNOWN 允许为空）。</div>',
+            unsafe_allow_html=True,
+        )
         return
     for ev in evidences:
-        badge = "✅ 已回查" if ev.get("verified") else "⚠️ 未通过回查"
+        verified = ev.get("verified")
         st.markdown(
-            f'<div class="atm-quote"><div class="atm-hint">{badge} · {ev.get("chunk_id")} · '
-            f"偏移 {ev.get('start_offset')}–{ev.get('end_offset')}</div>{short(ev.get('quote'), 400)}</div>",
+            f'<div style="margin:2px 0 2px">{verified_badge_html(verified)}</div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            quote_html(short(ev.get("quote"), 400), _evidence_meta(ev), highlight=highlight, warn=verified is False),
+            unsafe_allow_html=True,
+        )
+        if verified is False:
+            st.markdown(
+                '<div class="atm-hint">这条引用未通过 exact-match 回查：不计入证据命中；'
+                "若本条没有任何已回查证据，整条会按 UNKNOWN 计 0 分且不进分母（ADR-0002 §2.4）。</div>",
+                unsafe_allow_html=True,
+            )
+
+
+def _render_requirement(item: dict, req_texts: dict[str, str], *, state_key: str) -> None:
+    """一条要求：判定徽章 + 置信度 + 权重/贡献 + 可展开的原文引文。"""
+    verdict = item.get("verdict")
+    rid = str(item.get("requirement_id") or "")
+    weight = item.get("weight")
+    points = item.get("points")
+    text = item.get("requirement_text") or req_texts.get(rid) or ""
+
+    left, right = st.columns([6, 1])
+    with left:
+        meta_bits = [rid] if rid else []
+        if weight is not None:
+            meta_bits.append(f"权重 {weight}")
+        if points is not None:
+            meta_bits.append(f"贡献 {points} 分")
+        st.markdown(
+            f'{badge_html(verdict or "UNKNOWN")} '
+            f'<span class="atm-hint">{" · ".join(meta_bits)}</span> '
+            + confidence_html(item.get("confidence") or item.get("confidence_score"))
+            + (f'<div class="atm-line" style="margin-top:4px">{short(text, 120)}</div>' if text else ""),
+            unsafe_allow_html=True,
+        )
+    with right:
+        show = st.toggle("看原文", key=f"hl_{state_key}_{rid}", value=False)
+
+    if show:
+        _render_evidences(item.get("evidences") or [])
+    elif item.get("verdict") not in (None, "MET"):
+        st.markdown(
+            f'<div class="atm-hint">{short(item.get("rationale"), 120) or "模型未给出理由"}'
+            f'{"；证据未通过回查" if item.get("evidences") and not any(e.get("verified") for e in item["evidences"]) else ""}</div>',
             unsafe_allow_html=True,
         )
 
 
+def _has_verified_evidence(cand: dict) -> bool:
+    for item in cand.get("requirement_scores") or cand.get("requirement_verdicts") or []:
+        for ev in item.get("evidences") or []:
+            if ev.get("verified") is True:
+                return True
+    return False
+
+
+# ---------------- 会话 / 报告 ----------------
 def _load_session(api: MatchApi, thread_id: str) -> dict | None:
     try:
         payload = api.session(thread_id)
@@ -95,7 +174,7 @@ def _try_load_report(api: MatchApi, report_id: str | None) -> dict | None:
 
 def _render_draft(session_payload: dict) -> None:
     status = session_payload.get("status") or ""
-    section("模型判定结果", "每条要求都带判定与理由；证据是简历原文里的具体片段。")
+    section("模型判定结果", "每条要求都带判定与理由；证据是简历原文里的具体片段，默认收起。")
 
     chips(
         [
@@ -125,20 +204,27 @@ def _render_draft(session_payload: dict) -> None:
         **requirement_texts_from_report(st.session_state.get("report")),
         **requirement_label_map(st.session_state.get("parsed_job")),
     }
-    for cand in draft.get("candidates") or []:
-        title = (
-            f'{cand.get("candidate_id")} · {cand.get("summary", "")[:50] if cand.get("summary") else "（无摘要）"}'
-        )
-        with st.expander(title, expanded=cand is draft["candidates"][0]):
+    candidates = draft.get("candidates") or []
+    for index, cand in enumerate(candidates):
+        cid = cand.get("candidate_id") or f"cand-{index}"
+        title = f'{cid} · {short(cand.get("summary"), 60) or "（无摘要）"}'
+        with st.expander(title, expanded=index == 0):
             if cand.get("degraded_reason"):
                 st.warning("降级原因：" + str(cand["degraded_reason"]))
-            st.dataframe(verdict_rows(cand, req_texts), hide_index=True, width="stretch")
-            for verdict in cand.get("requirement_verdicts") or []:
-                st.markdown(
-                    f'{verdict_label(verdict.get("verdict"))} · `{verdict.get("requirement_id")}` '
-                    f"— {short(verdict.get('rationale'), 140)}"
+            if not _has_verified_evidence(cand):
+                empty_state(
+                    "evidence",
+                    "这位候选人没有任何通过回查的证据",
+                    "模型给出的结论缺少可核对的原文引用，因此相关要求按 UNKNOWN 计入覆盖率口径。",
+                    "下一步：用下面的「打回重评」补充 JD 要求或换一份简历再试。",
                 )
-                _render_evidences(verdict.get("evidences") or [])
+            st.markdown(
+                '<div class="atm-hint">置信度：数据未接入——后端判定结果暂未输出 confidence 字段（见 backlog P2-06）。</div>',
+                unsafe_allow_html=True,
+            )
+            st.dataframe(verdict_rows(cand, req_texts), hide_index=True, width="stretch")
+            for position, verdict in enumerate(cand.get("requirement_verdicts") or []):
+                _render_requirement(verdict, req_texts, state_key=f"draft{index}{position}")
 
 
 def _render_review_actions(api: MatchApi, session_payload: dict) -> None:
@@ -233,11 +319,10 @@ def _render_report(report: dict) -> None:
 
     st.dataframe(report_candidate_rows(report), hide_index=True, width="stretch")
 
-    for cand in report.get("candidates") or []:
-        label = verdict_label("MET") if (cand.get("total_score") or 0) >= 85 else ""
+    for index, cand in enumerate(report.get("candidates") or []):
         with st.expander(
-            f'{cand.get("candidate_id")} · 总分 {fmt_score(cand.get("total_score"))} · '
-            f'{label} {cand.get("recommendation")}'.strip()
+            f'{cand.get("candidate_id")} · 总分 {fmt_score(cand.get("total_score"))} · {cand.get("recommendation")}',
+            expanded=index == 0,
         ):
             stats = cand.get("stats") or {}
             c1, c2, c3, c4 = st.columns(4)
@@ -248,14 +333,21 @@ def _render_report(report: dict) -> None:
             if cand.get("risk_flags"):
                 st.warning("风险标记：" + "、".join(cand["risk_flags"]))
 
-            st.dataframe(report_requirement_rows(cand), hide_index=True, width="stretch")
-            for item in cand.get("requirement_scores") or []:
-                st.markdown(
-                    f'{verdict_label(item.get("verdict"))} · `{item.get("requirement_id")}` '
-                    f'（权重 {item.get("weight")}，贡献 {item.get("points")} 分）— '
-                    f'{short(item.get("requirement_text"), 90)}'
+            if not _has_verified_evidence(cand):
+                empty_state(
+                    "evidence",
+                    "该候选人没有通过回查的证据",
+                    "报告里所有结论都缺少可核对的原文引用，分数只反映“有判定”的部分。",
+                    "下一步：回到 JD 页重跑一次召回 + 精判，或换用文本层完整的 PDF。",
                 )
-                _render_evidences(item.get("evidences") or [])
+
+            st.markdown(
+                '<div class="atm-hint">置信度：数据未接入——报告 schema 暂未包含 confidence 字段（见 backlog P2-06）。</div>',
+                unsafe_allow_html=True,
+            )
+            st.dataframe(report_requirement_rows(cand), hide_index=True, width="stretch")
+            for position, item in enumerate(cand.get("requirement_scores") or []):
+                _render_requirement(item, {}, state_key=f"report{index}{position}")
 
     st.download_button(
         "下载报告 JSON",
@@ -268,14 +360,17 @@ def _render_report(report: dict) -> None:
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
-    page_header(
-        "匹配报告与人工审批",
-        "左侧是模型逐条判定与证据来源，右侧由人决定是否采信：Approve 定稿后生成加权匹配报告。",
-        eyebrow="Step 4 · 决策",
-    )
-
     session_payload = st.session_state.get("session")
     report = st.session_state.get("report")
+    step = "report" if report else ("review" if session_payload else "judge")
+
+    page(
+        "匹配报告与人工审批",
+        "左边是模型逐条判定与证据来源，右边由人决定是否采信：Approve 定稿后才生成可复算的加权报告。",
+        "Step 4 · 决策",
+        step=step,
+        done=("upload", "recall", "judge"),
+    )
 
     top = st.columns([4, 1, 1])
     with top[0]:
@@ -332,7 +427,12 @@ def render(api: MatchApi, config: WebConfig) -> None:
         _render_report(report)
 
     if not session_payload and not report:
-        st.info("还没有可审批的会话。先到「JD 录入 & 人才库检索」跑一次「召回 + 精判」。")
+        empty_state(
+            "evidence",
+            "还没有可审批的会话",
+            "审批页需要一个处于 AWAITING_REVIEW 的 LangGraph 会话；它来自「召回 + 精判」。",
+            "下一步：去 JD 页点「召回 + 精判」，或在上面按 thread_id 加载历史会话。",
+        )
         if st.button("去检索人才库 →", type="primary"):
             st.session_state["page"] = "JD 录入 & 人才库检索"
             st.rerun()

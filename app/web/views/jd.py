@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
-from app.web.components import chips_html, page_header, pill_html, section
+from app.web.components import chips_html, empty_state, page, pill_html, section
 from app.web.config import WebConfig
 from app.web.display import recall_filter_line, safe_json, short
 from app.web.library import (
@@ -118,10 +118,12 @@ def _render_pool(profiles, aggregate) -> None:
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
-    page_header(
+    page(
         "JD 录入 & 人才库检索",
         "上半部分看人才库存量，下半部分输入岗位描述：先把 JD 结构化，再去人才库里检索合适的人。",
-        eyebrow="Step 2 · 检索",
+        "Step 2 · 检索",
+        step="recall",
+        done=("upload",),
     )
 
     st.markdown(
@@ -235,7 +237,12 @@ def render(api: MatchApi, config: WebConfig) -> None:
         st.markdown(f'<div class="atm-hint">硬过滤：{recall_filter_line(recall)}</div>', unsafe_allow_html=True)
 
         if not (recall.get("candidates") or []):
-            st.info("召回为空：确认人才库已有简历，且硬过滤（城市 / 年限 / 必备技能）不是过严。")
+            empty_state(
+                "recall",
+                "这次召回没有命中任何人",
+                "硬过滤（城市 / 年限 / 学历 / 必备技能）在库侧先过滤，条件过严会直接筛空。",
+                "下一步：放宽城市或年限，或先上传更多简历再检索。",
+            )
         else:
             goto, analyze, _ = st.columns([1.2, 1.6, 2.2])
             if goto.button("查看候选结果 →", type="primary", width="stretch"):

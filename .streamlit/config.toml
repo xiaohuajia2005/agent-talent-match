@@ -1,0 +1,13 @@
+# Streamlit 主题：只设置颜色与字体，不改 server 行为（端口/启动方式仍由 run_web.ps1 决定）。
+# 设计规范与组件规则见 docs/frontend-style.md，样式实现集中在 assets/css/global.css。
+
+[theme]
+base = "light"
+primaryColor = "#0B3D91"
+backgroundColor = "#F6F2E9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#14213D"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false

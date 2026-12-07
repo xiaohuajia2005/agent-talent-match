@@ -48,8 +48,11 @@ _ALIASES = {
 def _sidebar(api_base_default: str) -> tuple[str, str]:
     with st.sidebar:
         st.markdown(
-            '<div style="font-weight:700;font-size:1.05rem;color:#111827">AI 人才匹配 Agent</div>'
-            '<div style="color:#6B7280;font-size:.78rem;margin:2px 0 18px">可解释的简历 · JD 匹配演示</div>',
+            '<div style="font-family:\'Noto Serif SC\',\'Songti SC\',serif;font-weight:700;'
+            'font-size:1.06rem;color:#0B3D91;letter-spacing:.01em">AI 人才匹配 Agent</div>'
+            '<div style="color:#6B7280;font-size:.76rem;margin:4px 0 4px;letter-spacing:.06em">'
+            "RESUME · JD · EXPLAINABLE MATCH</div>"
+            '<div style="height:2px;width:36px;background:#C8102E;border-radius:2px;margin:0 0 18px"></div>',
             unsafe_allow_html=True,
         )
 

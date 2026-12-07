@@ -5,7 +5,15 @@ from __future__ import annotations
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
-from app.web.components import chips, page_header, section
+from app.web.components import (
+    badge_html,
+    chips,
+    empty_state,
+    page,
+    quote_html,
+    section,
+    verified_badge_html,
+)
 from app.web.config import WebConfig
 from app.web.display import (
     card_badge,
@@ -54,10 +62,7 @@ def _render_card(item: dict, draft: dict | None, scored: dict | None, req_texts:
 
         with left:
             if score is None:
-                st.markdown(
-                    '<div class="atm-score" style="color:#98A2B3;font-size:1.5rem">待评</div>',
-                    unsafe_allow_html=True,
-                )
+                st.markdown('<div class="atm-score atm-score--pending">待评</div>', unsafe_allow_html=True)
             else:
                 st.markdown(
                     f'<div class="atm-score">{float(score):.1f}<small>/ 100</small></div>',
@@ -85,13 +90,16 @@ def _render_card(item: dict, draft: dict | None, scored: dict | None, req_texts:
             if highlights:
                 for hl in highlights:
                     st.markdown(
-                        f'<div class="atm-quote"><div class="atm-hint">'
-                        f'{verdict_label(hl["verdict"])} · {hl["requirement_id"]}'
-                        f'{" · 已回查" if hl["verified"] else ""}</div>{hl["quote"]}</div>',
+                        f'{badge_html(hl["verdict"])} {verified_badge_html(hl["verified"])} '
+                        f'<span class="atm-hint">{hl["requirement_id"]}</span>',
                         unsafe_allow_html=True,
                     )
+                    st.markdown(quote_html(hl["quote"]), unsafe_allow_html=True)
             else:
-                st.markdown('<div class="atm-hint">暂无证据片段：先跑一次「召回 + 精判」。</div>', unsafe_allow_html=True)
+                st.markdown(
+                    '<div class="atm-hint">暂无证据片段：先跑一次「召回 + 精判」。</div>',
+                    unsafe_allow_html=True,
+                )
 
         gaps = gap_requirements(scored or draft, limit=3)
         if gaps:
@@ -120,11 +128,14 @@ def _render_card(item: dict, draft: dict | None, scored: dict | None, req_texts:
                         f'{short(requirement.get("requirement_text"), 90)}'
                     )
                     for ev in requirement.get("evidences") or []:
+                        st.markdown(verified_badge_html(ev.get("verified")), unsafe_allow_html=True)
                         st.markdown(
-                            f'<div class="atm-quote"><div class="atm-hint">'
-                            f'{"✅ 已回查" if ev.get("verified") else "⚠️ 未通过回查"} · '
-                            f'{ev.get("chunk_id")} · {ev.get("start_offset")}–{ev.get("end_offset")}'
-                            f'</div>{short(ev.get("quote"), 400)}</div>',
+                            quote_html(
+                                short(ev.get("quote"), 400),
+                                f'{ev.get("chunk_id")} · 偏移 {ev.get("start_offset")}–{ev.get("end_offset")}',
+                                highlight=True,
+                                warn=ev.get("verified") is False,
+                            ),
                             unsafe_allow_html=True,
                         )
             elif draft:
@@ -136,10 +147,14 @@ def _render_card(item: dict, draft: dict | None, scored: dict | None, req_texts:
                         f'— {short(verdict.get("rationale"), 140)}'
                     )
                     for ev in verdict.get("evidences") or []:
+                        st.markdown(verified_badge_html(ev.get("verified")), unsafe_allow_html=True)
                         st.markdown(
-                            f'<div class="atm-quote"><div class="atm-hint">'
-                            f'{"✅ 已回查" if ev.get("verified") else "⚠️ 未通过回查"} · {ev.get("chunk_id")}'
-                            f'</div>{short(ev.get("quote"), 300)}</div>',
+                            quote_html(
+                                short(ev.get("quote"), 300),
+                                str(ev.get("chunk_id") or ""),
+                                highlight=True,
+                                warn=ev.get("verified") is False,
+                            ),
                             unsafe_allow_html=True,
                         )
             else:
@@ -147,10 +162,12 @@ def _render_card(item: dict, draft: dict | None, scored: dict | None, req_texts:
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
-    page_header(
+    page(
         "候选结果列表",
         "每条卡片给出匹配分、匹配标签与命中证据；展开可看逐条要求的判定与原文引用。",
-        eyebrow="Step 3 · 结果",
+        "Step 3 · 结果",
+        step="judge",
+        done=("upload", "recall"),
     )
 
     recall = st.session_state.get("recall")
@@ -190,7 +207,12 @@ def render(api: MatchApi, config: WebConfig) -> None:
             st.rerun()
 
     if not recall:
-        st.info("还没有召回结果。先到「JD 录入 & 人才库检索」解析 JD 并检索一次。")
+        empty_state(
+            "recall",
+            "还没有召回结果",
+            "召回需要一份结构化 JD：先解析 JD，再让 4 路向量去人才库里找人。",
+            "下一步：去「JD 录入 & 人才库检索」点「解析 JD」→「检索人才库」。",
+        )
         if st.button("去录入 JD →", type="primary"):
             st.session_state["page"] = "JD 录入 & 人才库检索"
             st.rerun()

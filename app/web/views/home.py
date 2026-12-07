@@ -7,7 +7,7 @@ import time
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
-from app.web.components import chips, page_header, section, status_card
+from app.web.components import chips, page, section, status_card
 from app.web.config import WebConfig
 from app.web.display import safe_json
 
@@ -31,21 +31,21 @@ def _collection_summary(summary: dict) -> str:
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
-    page_header(
+    page(
         "AI 人才匹配 Agent｜简历-JD 可解释匹配",
         "基于 FastAPI + Qdrant 多路向量召回 + RRF 融合 + LangGraph 精判 + HITL 人工审批，"
         "输出带证据溯源的加权匹配报告。",
-        eyebrow="Talent Match Agent",
-    )
-
-    chips(
-        [
+        "Talent Match Agent · Demo",
+        step=None,
+        done=(),
+        meta=[
             ("4 路命名向量召回", "info"),
             ("RRF 融合", "info"),
             ("LangGraph 状态机", "idle"),
             ("逐条证据回查", "ok"),
             ("人工审批闸门", "warn"),
-        ]
+        ],
+        compact=False,
     )
 
     st.markdown(

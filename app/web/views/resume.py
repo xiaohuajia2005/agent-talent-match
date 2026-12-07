@@ -5,21 +5,29 @@ from __future__ import annotations
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
-from app.web.components import page_header, section
+from app.web.components import page, section
 from app.web.config import WebConfig
 from app.web.display import safe_json
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
-    page_header(
+    page(
         "简历上传",
         "上传即新增人才库存量：解析成结构化候选人 → 4 路向量化 → 切分原文片段，供后续召回与证据回查。",
-        eyebrow="Step 1 · 入库",
+        "Step 1 · 入库",
+        step="upload",
+        done=(),
     )
 
     left, right = st.columns([3, 2])
     with left:
         uploaded = st.file_uploader("选择简历文件（PDF）", type=["pdf"])
+        if uploaded is None and not st.session_state.get("last_ingest"):
+            st.markdown(
+                '<div class="atm-hint">还没有选择文件：先上传一份 PDF，再点「解析并入库」。'
+                "样例简历在 <code>samples/live/</code> 下。</div>",
+                unsafe_allow_html=True,
+            )
         if uploaded is not None:
             content = uploaded.getvalue()
             st.markdown(

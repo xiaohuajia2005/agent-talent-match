@@ -10,8 +10,9 @@ from pathlib import Path
 import streamlit as st
 
 from app.web.api_client import MatchApi
-from app.web.components import page_header, section
+from app.web.components import page, quality, section
 from app.web.config import PROJECT_ROOT, WebConfig
+from app.web.quality import quality_snapshot
 from app.web.display import (
     eval_metric_rows,
     eval_per_query_rows,
@@ -42,15 +43,25 @@ def _run_script(args: list[str], *, env_extra: dict[str, str], timeout: int = 90
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
-    page_header(
+    page(
         "评测面板",
         "批量验证召回与打分效果：一次跑完黄金集，看命中率、误召情况与精判质量。",
-        eyebrow="Step 5 · 效果",
+        "Step 5 · 效果",
+        step="eval",
+        done=("upload", "recall", "judge", "review", "report"),
     )
 
     artifacts = load_eval_artifacts(config.eval_dir)
     eval_items = [a for a in artifacts if a["kind"] == "eval"]
     metric_items = [a for a in artifacts if a["kind"] == "metrics"]
+
+    section("质量指标", "四张卡片只填有出处的数据；后端没输出的项一律标注「数据未接入」。")
+    quality(
+        quality_snapshot(
+            st.session_state.get("session"),
+            st.session_state.get("report"),
+        )
+    )
 
     section("指标怎么看", "两类指标分别回答「找得全不全」和「判得准不准」。")
     c1, c2, c3 = st.columns(3)
