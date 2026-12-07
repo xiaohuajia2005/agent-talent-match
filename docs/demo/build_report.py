@@ -113,7 +113,7 @@ def quality_cards() -> str:
         verified_src = "来源：live_metrics（通过 / 缺失）"
     else:
         evidence_value = "数据未接入"
-        evidence_src = "数据未接入：待 run_evaluation.py --live 产出 eval/reports/live_metrics_*.json"
+        evidence_src = "数据未接入：待 scripts/run_evaluation.py --live 与 scripts/live_metrics.py 产出 eval/reports/*.json"
         verified_value = "数据未接入"
         verified_src = "数据未接入：同上"
 
@@ -138,7 +138,6 @@ def quality_cards() -> str:
         )
     html.append("</div>")
     return "\n".join(html)
-
 
 def recall_numbers() -> dict:
     metrics = (EVAL or {}).get("metrics") or {}
@@ -341,7 +340,7 @@ HTML = f"""<!doctype html>
     <span><b>版本</b>：P5 视觉增强补丁（学术机构官网风格）</span>
     <span><b>环境</b>：Windows 本地真实链路</span>
     <span><b>栈</b>：FastAPI · Qdrant · LangGraph · Ollama bge-m3 · DeepSeek Flash · Streamlit</span>
-    <span><b>4 skipped</b>：真实外部依赖集成测试（Qdrant / SQLite checkpoint），需 <code>RUN_QDRANT_INTEGRATION=1</code>、<code>RUN_LANGGRAPH_INTEGRATION=1</code> 开启，CI 不跑</span>
+    <span><b>4 skipped</b>：2 个需 <code>RUN_QDRANT_INTEGRATION=1</code>（硬过滤下推、chunks 落库），2 个需 <code>RUN_LANGGRAPH_INTEGRATION=1</code>（sqlite checkpoint 落盘与恢复），合计 4；CI 只跑 mock</span>
   </div>
 
   <div class="kpis">
@@ -358,9 +357,9 @@ HTML = f"""<!doctype html>
   <!-- ================= 质量评测（KPI 之后） ================= -->
   <section class="qsec">
     {h3("质量评测")}
-    <p class="note">四项指标只填有出处的数据：能读到 <code>eval/reports/live_metrics_*.json</code> 就填真值，读不到就写"数据未接入，待 run_evaluation 产出"，不估算、不硬编码。</p>
+    <p class="note">四项指标只填有出处的数据：能读到 <code>eval/reports/live_metrics_*.json</code> 就填真值，读不到就写"数据未接入，待 scripts/run_evaluation.py --live 与 scripts/live_metrics.py 产出"，不估算、不硬编码。</p>
     {quality_cards()}
-    <p class="note"><b>关于 4 skipped</b>：三个集成用例需要真实 Qdrant（<code>RUN_QDRANT_INTEGRATION=1</code>），两个需要真实 SQLite checkpoint（<code>RUN_LANGGRAPH_INTEGRATION=1</code>）；默认跳过，CI 只用 mock 后端，所以数字是 275 passed / 4 skipped。</p>
+    <p class="note"><b>关于 4 skipped</b>：<b>2 个</b>需要真实 Qdrant（<code>RUN_QDRANT_INTEGRATION=1</code>：硬过滤下推、chunks 落库），<b>2 个</b>需要真实 SQLite checkpoint（<code>RUN_LANGGRAPH_INTEGRATION=1</code>：落盘与恢复）；<b>2 + 2 = 4</b>，默认跳过，CI 只用 mock 后端，所以数字是 275 passed / 4 skipped。真实依赖用例不在 CI 里跑，是因为 CI 没有 Qdrant 与 LLM 凭据。</p>
     <table>
       <thead><tr><th style="width:40%">evidence_verifier 用例（<code>tests/test_evidence_verify.py</code>）</th><th style="width:32%">场景</th><th>结果</th></tr></thead>
       <tbody>
@@ -502,7 +501,8 @@ HTML = f"""<!doctype html>
     <li><strong>黄金集太小</strong>：只有 1 条真实 query，F1 的参考价值有限，需要扩到 ≥100 条才有统计意义。</li>
     <li><strong>打分口径要配着覆盖率看</strong>：UNKNOWN 不进分母，所以覆盖率只有 52% 的候选人仍拿到 94.24 分——这是口径选择，不是 bug。</li>
     <li><strong>Reject 仅前端留痕</strong>：后端契约没有 reject 分支，拒绝不改会话状态。</li>
-    <li><strong>视觉层取舍</strong>：六个步骤图标是手绘统一描边 SVG（模型出图是带白底的填充插画，20px 下风格不统一）；报告横幅从 hero 原图派生为 1600×480，避免运行时缩放。</li>
+    <li><strong>设计取舍（ADR-0008）</strong>：六个步骤图标用手绘统一描边 SVG——20px UI 图标要透明底 + 统一 2px 描边，模型出的是带白底的填充插画，缩到 20px 后描边会糊、风格也不统一；大面积插画仍由模型产出。</li>
+    <li><strong>设计取舍（ADR-0009）</strong>：报告保持单文件、截图 base64 内嵌，换来"双击即看"，代价是每次重建产生约 1.55MB diff；超过 3MB 时改外置方案。</li>
   </ol>
 
   {h2("九、这套截图怎么用")}

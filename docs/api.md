@@ -338,3 +338,32 @@ curl http://127.0.0.1:8000/match/sessions/thread-0001abcdef
 
 `GET /match/sessions/{thread_id}` 在会话已 `FINALIZED` 且报告已落库时，会额外返回可选字段 `report_id`。该字段由报告表按 `thread_id` 反查注入，**不写回 LangGraph 状态**（避免为展示去改已完成会话的 checkpoint）。
 
+
+
+---
+
+## 附：错误码与降级总表（P6 补齐）
+
+统一错误体（所有 4xx/5xx 一致）：
+
+```json
+{"error": {"code": "PDF_SCANNED", "message": "…", "details": {"extracted_chars": 2}}}
+```
+
+| HTTP | code | 触发条件 | 调用方该做什么 |
+| --- | --- | --- | --- |
+| 422 | `BAD_REQUEST` | 缺必填字段、job 与 job_text 都没给、路径 job_id 与 body 不一致 | 补参数；不要把 422 当 500 重试 |
+| 422 | `CONTRACT_VALIDATION_FAILED` | 结构不合 `docs/contracts/*.schema.json`，`details.violations` 给违规点 | 按 violations 改结构 |
+| 422 | `PDF_EMPTY` | PDF 提取到 0 字符（空文件/纯图） | 换可复制文本的 PDF |
+| 422 | `PDF_SCANNED` | 可提取字符 < `MIN_EXTRACTED_CHARS`（默认 50），典型是扫描件 | 走 OCR 后重传，或改用结构化 candidate 接口 |
+| 422 | `BAD_REQUEST`（review） | `decision` 非法；`re_evaluate` 缺非空 `feedback` | 只能选 `approve` / `re_evaluate`，后者必须带 feedback |
+| 503 | `QDRANT_UNAVAILABLE` | 向量库连接失败 | 起 Qdrant（`docker compose up -d`）后重试 |
+| 500 | `AGENT_RUN_FAILED` | LangGraph 执行异常 | 用返回的 thread_id 查会话，必要时重跑 |
+
+### 三条降级路径（都不抛错，但结论强度下降）
+
+1. **扫描件低文本** → 422 `PDF_SCANNED`，`details.extracted_chars` 给出实际提取字数。这是**前置拒绝**，不会产出半个候选人。
+2. **LLM 降级** → `evaluate` 节点内重试（`MATCH_EVAL_MAX_ATTEMPTS`，默认 2）；耗尽后该候选人整份置 `UNKNOWN`，`needs_manual_check=true`，**不伪造证据**；`degraded_reason` 写明原因。`UNKNOWN` 占比 > `MATCH_EVAL_UNKNOWN_RATIO_THRESHOLD`（默认 0.5）时同样置 `needs_manual_check=true`。
+3. **`needs_manual_check`** → 会话 / 报告的布尔字段；为 true 时前端显示提示条，报告保留判定但打风险标记，人工审批仍需 approve 才能定稿。
+
+> 契约层（schema）与业务质量评测是两套机制：前者只保证"字段齐、类型对"，后者评价"判断对不对"。详见 README「评测指标定义」与 `docs/evidence-rules.md`。

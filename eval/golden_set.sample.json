@@ -10,7 +10,13 @@
       "job": {
         "schema_version": "1.0",
         "job_id": "job-gold0001",
-        "basic": { "title": "后端工程师", "company": "样例科技 A", "city": "合肥", "seniority": "MID" },
+        "basic": {
+          "title": "后端工程师",
+          "company": "样例科技 A",
+          "city": "合肥",
+          "seniority": "MID",
+          "employment_type": "FULL_TIME"
+        },
         "requirements": [
           {
             "requirement_id": "req-001",
@@ -27,10 +33,42 @@
             "weight": 0.4
           }
         ],
-        "hard_filters": { "cities": ["合肥"], "min_years": 3 }
+        "hard_filters": {
+          "cities": [
+            "合肥"
+          ],
+          "min_years": 3,
+          "degrees": [
+            "BACHELOR",
+            "MASTER",
+            "DOCTOR"
+          ],
+          "must_have_skills": [],
+          "pushdown_targets": {
+            "cities": "payload.basic.city",
+            "min_years": "payload.basic.years_experience",
+            "degrees": "payload.education_degrees",
+            "must_have_skills": "payload.skill_names"
+          }
+        },
+        "responsibilities": [],
+        "claims": [],
+        "meta": {
+          "source": "eval/golden_set.sample.json",
+          "parser_version": "sample-1.0",
+          "parsed_at": "2026-12-05T00:00:00+00:00",
+          "language": "zh"
+        }
       },
-      "expected_candidates": ["cand-0001", "cand-0002"],
-      "predicted_candidates": ["cand-0001", "cand-0009", "cand-0002"]
+      "expected_candidates": [
+        "cand-0001",
+        "cand-0002"
+      ],
+      "predicted_candidates": [
+        "cand-0001",
+        "cand-0009",
+        "cand-0002"
+      ]
     },
     {
       "query_id": "q-002",
@@ -39,7 +77,13 @@
       "job": {
         "schema_version": "1.0",
         "job_id": "job-gold0002",
-        "basic": { "title": "数据工程师", "company": "样例科技 B", "city": "上海", "seniority": "SENIOR" },
+        "basic": {
+          "title": "数据工程师",
+          "company": "样例科技 B",
+          "city": "上海",
+          "seniority": "SENIOR",
+          "employment_type": "FULL_TIME"
+        },
         "requirements": [
           {
             "requirement_id": "req-001",
@@ -49,10 +93,41 @@
             "weight": 1.0
           }
         ],
-        "hard_filters": { "cities": ["上海"], "min_years": 5 }
+        "hard_filters": {
+          "cities": [
+            "上海"
+          ],
+          "min_years": 5,
+          "degrees": [
+            "BACHELOR",
+            "MASTER",
+            "DOCTOR"
+          ],
+          "must_have_skills": [],
+          "pushdown_targets": {
+            "cities": "payload.basic.city",
+            "min_years": "payload.basic.years_experience",
+            "degrees": "payload.education_degrees",
+            "must_have_skills": "payload.skill_names"
+          }
+        },
+        "responsibilities": [],
+        "claims": [],
+        "meta": {
+          "source": "eval/golden_set.sample.json",
+          "parser_version": "sample-1.0",
+          "parsed_at": "2026-12-05T00:00:00+00:00",
+          "language": "zh"
+        }
       },
-      "expected_candidates": ["cand-0003", "cand-0004"],
-      "predicted_candidates": ["cand-0003", "cand-0008"]
+      "expected_candidates": [
+        "cand-0003",
+        "cand-0004"
+      ],
+      "predicted_candidates": [
+        "cand-0003",
+        "cand-0008"
+      ]
     },
     {
       "query_id": "q-003",
@@ -61,7 +136,13 @@
       "job": {
         "schema_version": "1.0",
         "job_id": "job-gold0003",
-        "basic": { "title": "算法工程师", "company": "样例科技 C", "city": "北京", "seniority": "MID" },
+        "basic": {
+          "title": "算法工程师",
+          "company": "样例科技 C",
+          "city": "北京",
+          "seniority": "MID",
+          "employment_type": "FULL_TIME"
+        },
         "requirements": [
           {
             "requirement_id": "req-001",
@@ -71,9 +152,36 @@
             "weight": 1.0
           }
         ],
-        "hard_filters": { "cities": ["北京"], "min_years": 2 }
+        "hard_filters": {
+          "cities": [
+            "北京"
+          ],
+          "min_years": 2,
+          "degrees": [
+            "BACHELOR",
+            "MASTER",
+            "DOCTOR"
+          ],
+          "must_have_skills": [],
+          "pushdown_targets": {
+            "cities": "payload.basic.city",
+            "min_years": "payload.basic.years_experience",
+            "degrees": "payload.education_degrees",
+            "must_have_skills": "payload.skill_names"
+          }
+        },
+        "responsibilities": [],
+        "claims": [],
+        "meta": {
+          "source": "eval/golden_set.sample.json",
+          "parser_version": "sample-1.0",
+          "parsed_at": "2026-12-05T00:00:00+00:00",
+          "language": "zh"
+        }
       },
-      "expected_candidates": ["cand-0005"],
+      "expected_candidates": [
+        "cand-0005"
+      ],
       "predicted_candidates": []
     },
     {
@@ -83,7 +191,13 @@
       "job": {
         "schema_version": "1.0",
         "job_id": "job-gold0004",
-        "basic": { "title": "前端工程师", "company": "样例科技 D", "city": "杭州", "seniority": "JUNIOR" },
+        "basic": {
+          "title": "前端工程师",
+          "company": "样例科技 D",
+          "city": "杭州",
+          "seniority": "JUNIOR",
+          "employment_type": "FULL_TIME"
+        },
         "requirements": [
           {
             "requirement_id": "req-001",
@@ -93,10 +207,42 @@
             "weight": 1.0
           }
         ],
-        "hard_filters": { "cities": ["杭州"], "min_years": 1 }
+        "hard_filters": {
+          "cities": [
+            "杭州"
+          ],
+          "min_years": 1,
+          "degrees": [
+            "BACHELOR",
+            "MASTER",
+            "DOCTOR"
+          ],
+          "must_have_skills": [],
+          "pushdown_targets": {
+            "cities": "payload.basic.city",
+            "min_years": "payload.basic.years_experience",
+            "degrees": "payload.education_degrees",
+            "must_have_skills": "payload.skill_names"
+          }
+        },
+        "responsibilities": [],
+        "claims": [],
+        "meta": {
+          "source": "eval/golden_set.sample.json",
+          "parser_version": "sample-1.0",
+          "parsed_at": "2026-12-05T00:00:00+00:00",
+          "language": "zh"
+        }
       },
-      "expected_candidates": ["cand-0006"],
-      "predicted_candidates": ["cand-0010", "cand-0011", "cand-0012", "cand-0006"]
+      "expected_candidates": [
+        "cand-0006"
+      ],
+      "predicted_candidates": [
+        "cand-0010",
+        "cand-0011",
+        "cand-0012",
+        "cand-0006"
+      ]
     }
   ]
 }

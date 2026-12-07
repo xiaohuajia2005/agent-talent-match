@@ -1,0 +1,52 @@
+# 发布验收清单（P6）
+
+> 逐项跑、逐项对；每一条都给出"命令 + 预期结果"。本机不可用的项（缺 docker / 缺真实依赖）如实标注"需环境变量开启"，不假装跑过。
+> 基线口径：**275 passed / 4 skipped / 0 failed**，契约 **0 ERROR / 0 WARN**。
+
+## 一、静态门禁
+
+| # | 命令 | 预期结果 | 本机实测 |
+| --- | --- | --- | --- |
+| 1 | `.\.venv\Scripts\python.exe scripts\validate_contracts.py` | `ERROR: 0  WARN: 0` + `结论：校验通过（契约可用）` | ✅ 0 / 0 |
+| 2 | `.\.venv\Scripts\python.exe -m compileall -q app scripts tests` | 退出码 0、无输出（仓库未配置独立 linter，这是唯一语法门禁） | ✅ 通过 |
+| 3 | `.\.venv\Scripts\python.exe -m pytest -q` | `275 passed, 4 skipped`（0 failed） | ✅ 275 / 4 |
+| 4 | `docker compose config` | 打印解析后的 compose（仅 qdrant 一个服务） | ⚠️ 本机无 docker CLI（`docker: 无法将...识别为 cmdlet`），改用第 5 条静态校验 |
+| 5 | `.\.venv\Scripts\python.exe -c "import yaml,pathlib;print(yaml.safe_load(pathlib.Path('docker-compose.yml').read_text(encoding='utf-8'))['services'].keys())"` | `dict_keys(['qdrant'])` | ✅ 通过 |
+
+## 二、真实链路（需环境）
+
+| # | 命令 | 预期结果 | 说明 |
+| --- | --- | --- | --- |
+| 6 | `docker compose up -d` | qdrant 容器 healthy，6333 监听 | 本机无 docker，需等价方式起 Qdrant |
+| 7 | `python -m uvicorn app.main:app --port 8000` | `/healthz` 返回 `status=ok` | 需 Qdrant + Ollama 在线 |
+| 8 | `RUN_EVALUATION=1 python scripts/run_evaluation.py --live --k 10 --out eval/reports` | 新增 `eval/reports/eval_<UTC>.json`，打印 Recall@10 / Precision@10 / F1 | **需 `RUN_EVALUATION=1` 显式开启**；CI 不跑（无 Qdrant/LLM）。最近一次真实产物：`eval_20261205T085245Z.json`（recall 1.0 / precision 0.5 / f1 0.6667，queries 1）。⚠️ 本机实测（2026-12-07，Qdrant 未运行）：命令 exit 0 但产出全 0 指标，属**静默降级陷阱**，发布前必须先 `curl :6333/healthz` 并确认 `predicted_top_k` 非空 |
+| 9 | `python scripts/live_metrics.py --out eval/reports` | 新增 `live_metrics_<UTC>.json`，含 `evidence_hit_rate`、`counts.evidences` / `verified_evidences`、`unknown_ratio` | 最近一次：13/13 = 1.0、unknown_ratio 0.1 |
+| 10 | `bash scripts/demo.sh`（或 `powershell -File scripts\demo.ps1`） | 依次打印 healthz → candidate_id → job_id → candidates → thread_id → report_id → score/coverage/evidences | 需 7 先起；不依赖任何绘画 API。本机实测：无 bash/make，`demo.ps1` 通过 PowerShell 语法解析（`Parser::ParseFile` 0 错误），端到端未跑（Qdrant/API 未起） |
+
+> 第 8/9 条是**两个脚本、两份产物**：`run_evaluation.py --live` 只算召回指标；证据与精判质量是 `live_metrics.py` 的快照。仓库里没有名为 `run_eval` 的脚本，任何文档出现该名字都属于笔误。
+
+## 三、交付物一致性
+
+| # | 检查 | 预期 | 校验方式 |
+| --- | --- | --- | --- |
+| 11 | 4 skipped 口径自洽 | **2 个 Qdrant（`RUN_QDRANT_INTEGRATION=1`）+ 2 个 LangGraph sqlite（`RUN_LANGGRAPH_INTEGRATION=1`）= 4** | `pytest --junitxml` 后看 `skipped` 节点 message；README / 报告 meta / 报告脚注三处必须是 2+2 |
+| 12 | 报告四类素材存在 | `assets/img/hero-band.webp`（1600×480, 87.8KB）、`section-accent.svg`、`step-icons/*.svg`（6 个）、`pattern-dots.svg`、`empty-evidence.webp` | `Get-ChildItem assets/img -Recurse -File` + `pytest tests/test_web_style.py` |
+| 13 | 报告体积/形态 | 单文件 HTML ≈1.55MB，截图 base64 内嵌，图片带 `loading="lazy"` | 决策记录见 `docs/adr/0009-report-single-file.md` |
+| 14 | 证据覆盖率 | 报告 `stats.evidences` 与 `stats.verified_evidences` 相等（当前 13/13、14/14） | `curl /match/reports/<id>` 看 stats |
+| 15 | verified 分布 | 通过 13 / 缺失 0；篡改检出由 `tests/test_evidence_verify.py` 的 4 个负例覆盖 | `live_metrics_*.json` + pytest |
+| 16 | `.env` 未入库 | `git ls-files .env` 输出为空 | ✅ 空 |
+| 17 | README 命令可对照 | Quick Start 的每个命令都能在仓库找到对应脚本/路由 | 见 README「快速开始」与 `docs/api.md` |
+| 18 | 13/13 与 16 条判定说明存在 | README 有「13/13 与 16 条判定分别是什么」小节，给两次运行的真实拆分 | 读 README |
+
+## 四、发布前最后三件事
+
+1. `git status` 确认没有 `.env`、`data/*.sqlite`、`eval/reports/*.json`、`assets/img/raw/` 混进暂存区。
+2. 报告重建：`python docs/demo/build_report.py`，确认输出 `1.55 MB` 且 `live_metrics: yes | eval: yes`。
+3. 把本清单的实测列更新成当天结果，再打 tag。
+
+
+## 五、已知陷阱（发布前必看）
+
+1. **`--live` 静默降级**：Qdrant 不可达时 `run_evaluation.py --live` 仍然 exit 0，写出的报告是"全 0 指标"。判定方法是看报告里的 `mode=live` 与 `per_query[].predicted_top_k` 是否为空；空即环境问题，不是召回问题。
+2. **样例黄金集此前不合约**（`responsibilities` / `claims` / `meta` / `basic.employment_type` / `hard_filters.degrees` 等必填字段缺失），已在本轮补齐，离线指标不变（macro R=0.6250 / P=0.3542 / F1=0.4250）。
+3. **数据坐标系**：`macro` 是逐 query 平均（4 条），`micro` 是全局 TP/FP/FN 汇总；对外讲指标时必须说明用的是哪一个，别混。
