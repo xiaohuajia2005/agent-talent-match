@@ -14,7 +14,7 @@
 | P3 精判与人工门控 | ✅ 已验收（2026-12-05） | 最终 **177 passed / 2 skipped**；含验收补丁「精判漏判闸门」 |
 | P4 报告与评测 | ✅ 已验收（2026-12-05） | **229 passed / 4 skipped**（集成 231/2）；git `ef2217b` |
 | P4.5 真实链路验证 | ✅ 已实跑（2026-12-05） | Ollama 0.3.6 + bge-m3（1024 维）+ Qdrant 1.20.3 exe + DeepSeek `deepseek-flash`；write→recall→HITL→report→live eval 全通 |
-| P5 前端与批量运营 | ⚪ 未开始 | 依赖 P4.5 真实链路结论 |
+| P5 演示前端（Streamlit） | ✅ 已交付（2026-12-07） | 6 个页面 + 链路自检脚本；`pytest` 258 passed / 4 skipped；契约 0 错 0 警 |
 
 ## P4 产物清单
 
@@ -152,3 +152,51 @@
 | 报告 | `rep-d523062b24da`（0 分占位） | `rep-ace45d165ee4`（APPROVED，可解释的差异分） |
 | 单次耗时 | 秒级 | ingest 3 份简历约 2–3 分钟（Ollama CPU 推理 + DeepSeek 推理型输出） |
 
+
+## P5 演示前端（Streamlit，2026-12-07）
+
+目标：给 GitHub / 人工评审一个能点开就走的演示层，**不改 P0–P4 契约、ADR、召回、状态机与评测基线**，所有业务动作都打既有 FastAPI 接口。
+
+### 设计取舍
+
+| 议题 | 决定 | 理由 |
+| --- | --- | --- |
+| 框架 | Streamlit 单页 + 侧边栏导航 | 零前后端分离部署、纯 Python、`AppTest` 可无浏览器回归；对"演示层"够用 |
+| 目录 | `app/web/{app,api_client,display,config}.py` + `app/web/views/*` | 视图与 HTTP、展示纯函数分离；`api_client`/`display` 不 import streamlit，可单测 |
+| 审批按钮 | `approve` + `re_evaluate`（打回重评） | 契约 `review_request.schema.json` 只有这两种决策；**不新增 reject 状态**，"不通过"= 带反馈重评 |
+| 评测触发 | 前端以子进程调用 `scripts/run_evaluation.py --live` + `live_metrics.py` | 现有代码没有评测 HTTP 端点；复用既有脚本＝不新增评测逻辑，也不改后端接口 |
+| 状态自检 | 首页只读探针 FastAPI / Qdrant / Ollama；embedding 与 LLM 自检为显式按钮 | 默认不烧 token；点按钮才发真实请求 |
+
+### 交付物
+
+| 产物 | 路径 | 说明 |
+| --- | --- | --- |
+| 入口 | `app/web/app.py` | 侧边栏导航、API 地址切换、上下文清空、全局 `ApiError` 兜底 |
+| HTTP 客户端 | `app/web/api_client.py` | 8 个业务方法 + 4 个探针；错误码→中文提示映射（含契约违规前 3 条） |
+| 展示纯函数 | `app/web/display.py` | 召回/草稿/报告/评测四类表格行、判定与等级文案、`eval/reports` 读取 |
+| 页面 | `app/web/views/home.py`、`resume.py`、`jd.py`、`candidates.py`、`report.py`、`evaluation.py` | 6 个页面 |
+| 依赖 | `requirements.txt` 新增 `streamlit>=1.40,<2.0`、`requests>=2.32,<3.0`（注明演示用途） | 后端运行不依赖 |
+| 链路自检 | `scripts/web_smoke.py` | 复用前端客户端走完 上传→入库→召回→精判→审批→查报告 |
+| 单元测试 | `tests/test_web_api_client.py`（13 例）、`tests/test_web_display.py`（8 例） | 全打桩，不联网 |
+| 文档 | `README.md`（项目总览 + P5 演示章节）、`.env.example`（Ollama embedding 备注） | 启动顺序、动线、故障表 |
+
+### 验收结果
+
+| 验收项 | 证据 |
+| --- | --- |
+| 6 个页面可渲染 | `AppTest` 逐页运行，`exceptions=0`（首页/简历/JD/候选人/报告/评测） |
+| 真实数据能展示可解释打分与证据 | 用真实会话 `thread-68d6fabf3e20` + 报告 `rep-fd682babf6eb` 渲染：总分最高 100.00、平均 79.41、`🟢 强匹配`、覆盖率 100%、证据命中 8/8；判定表出现 `✅ 满足` 与 `cand-5cfeab0456-c0` 引用 |
+| 完整链路（脚本） | `python scripts/web_smoke.py` 全绿：召回 2/3（北京候选被硬过滤）、精判 `MET 5 / UNKNOWN 0` 与 `MET 1 / PARTIALLY 3 / UNKNOWN 1`、approve 后 `rep-fd682babf6eb`、列表可见 |
+| 原有回归不变 | `pytest` **258 passed / 4 skipped / 0 failed**（262 total，基线 240 + 新增 18） |
+| 契约校验 | `validate_contracts.py` **ERROR 0 / WARN 0** |
+| 服务可访问 | `streamlit run app/web/app.py --server.port 8501` → `HTTP 200` |
+
+### 已知限制
+
+| 限制 | 说明 | 影响 / 后续 |
+| --- | --- | --- |
+| 无鉴权、无多租户 | 演示定位，所有人看到同一份数据 | 上生产需加登录与租户隔离（P6 范围） |
+| 单页单进程 | Streamlit 每次交互重跑脚本；长任务（精判/评测）是同步阻塞 | 批量评分应改为后端任务队列 + 前端轮询 |
+| 评测面板依赖本机脚本 | 子进程 + 本地 `eval/reports` | 部署成服务时改为后端异步任务 + 结果表 |
+| 会话/报告靠 `st.session_state` | 刷新页面会丢当前上下文（可用 thread_id 重新加载） | 可加 URL query 持久化 |
+| 报告页 requirement 原文 | 草稿只带 `requirement_id`，正文靠前端缓存的 `job`；刷新后显示占位 | 建议 P6 在 session 视图补 `requirement_text`（需契约变更评审） |

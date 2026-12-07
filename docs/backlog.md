@@ -92,3 +92,19 @@
 - 候选人自动排序后的"一键拒信"，需人工确认；
 - 任何形式的年龄、性别、婚育、籍贯等敏感属性推断与打分。
 
+
+## P5：演示前端（Streamlit）
+
+| 编号 | 事项 | 优先级 | 状态 | 依赖 / 备注 |
+| --- | --- | --- | --- | --- |
+| P5-01 | Streamlit 单页骨架 + 侧边栏导航 + API 地址切换 | P1 | ✅ 已完成 | `app/web/app.py`；README「P5 演示」 |
+| P5-02 | 首页三链路状态卡片（FastAPI / Qdrant / Ollama）+ 两个显式自检按钮 | P1 | ✅ 已完成 | `api_client.healthz/qdrant_summary/ollama_status/embedding_probe` |
+| P5-03 | 简历上传页（PDF → `/resumes/ingest` → 入库结果） | P1 | ✅ 已完成 | 展示 candidate_id / 点数 / 分块 / 文本长度 |
+| P5-04 | JD 录入与召回页（解析 → 入库 → 召回 → 精判） | P1 | ✅ 已完成 | 展示每路相似度、RRF、Filter 下推说明、chunk 引用 |
+| P5-05 | 候选人列表页（召回 + 判定分布 + 报告分数对齐） | P2 | ✅ 已完成 | `/match/sessions` + `/match/reports?job_id=` |
+| P5-06 | 报告与审批页（逐条判定 + 证据原文 + approve / re_evaluate） | P1 | ✅ 已完成 | 契约只有两种决策，不新增 reject 状态 |
+| P5-07 | 评测面板（读产物 + 触发 live 评测 + 指标表） | P2 | ✅ 已完成 | 子进程复用 `run_evaluation.py --live`、`live_metrics.py` |
+| P5-08 | 链路自检脚本 + 前端单测（打桩） | P1 | ✅ 已完成 | `scripts/web_smoke.py`、18 例单测 |
+| P5-09 | 登录 / 多租户 / 权限 | P3 | 待办 | 演示层不涉及；上生产再评估 |
+| P5-10 | 批量评分异步化（后端任务队列 + 前端轮询） | P3 | 待办 | 当前精判为同步阻塞 |
+| P5-11 | 报告导出（PDF / 分享链接） | P3 | 待办 | 当前只支持 JSON 下载 |

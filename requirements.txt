@@ -16,3 +16,10 @@ python-dotenv>=1.0,<2.0
 # langgraph-checkpoint-sqlite 提供 SqliteSaver（data/checkpoints.sqlite）
 langgraph>=1.0,<2.0
 langgraph-checkpoint-sqlite>=3.0,<4.0
+
+# P5 演示前端（可选，仅本地演示 / GitHub 展示用；后端运行不需要）
+# streamlit：单页 Demo（app/web/app.py）
+# requests：Demo 的 HTTP 客户端（app/web/api_client.py、scripts/web_smoke.py）
+streamlit>=1.40,<2.0
+requests>=2.32,<3.0
+
