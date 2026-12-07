@@ -138,7 +138,7 @@ def draft_candidate_rows(draft: dict[str, Any]) -> list[dict[str, Any]]:
                 "不满足": counts.get("UNMET", 0),
                 "证据不足": counts.get("UNKNOWN", 0),
                 "需人工复核": "是" if cand.get("needs_manual_check") else "否",
-                "摘要": short(cand.get("summary"), 100),
+                "摘要": short(cand.get("summary"), 32),
             }
         )
     return rows
@@ -153,6 +153,18 @@ def requirement_label_map(job: dict[str, Any] | None) -> dict[str, str]:
     return mapping
 
 
+def requirement_texts_from_report(report: dict[str, Any] | None) -> dict[str, str]:
+    """从正式报告里回收 requirement_id → 原文，用于「按 ID 加载历史会话」时补正文。"""
+    texts: dict[str, str] = {}
+    for cand in (report or {}).get("candidates") or []:
+        for item in cand.get("requirement_scores") or []:
+            requirement_id = item.get("requirement_id")
+            text = item.get("requirement_text")
+            if requirement_id and text:
+                texts.setdefault(requirement_id, text)
+    return texts
+
+
 def verdict_rows(
     draft_candidate: dict[str, Any],
     requirement_texts: dict[str, str] | None = None,
@@ -164,9 +176,9 @@ def verdict_rows(
         rows.append(
             {
                 "要求": item.get("requirement_id"),
-                "要求原文": short(requirement_texts.get(item.get("requirement_id"), "（未随请求带 job，正文不可用）"), 90),
+                "要求原文": short(requirement_texts.get(item.get("requirement_id"), "（未随请求带 job，正文不可用）"), 26),
                 "判定": verdict_label(item.get("verdict")),
-                "理由": short(item.get("rationale"), 160),
+                "理由": short(item.get("rationale"), 20),
                 "证据数": len(evidences),
                 "已验证": sum(1 for e in evidences if e.get("verified")),
             }
@@ -190,6 +202,18 @@ def evidence_rows(verdict: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 # ---------- 正式报告 ----------
+def short_flag(flag: str) -> str:
+    """把 `MUST_HAVE_UNKNOWN:req-003` 这类后端标记收成一行可读文本。"""
+    text = str(flag)
+    for raw, name in (
+        ("MUST_HAVE_UNKNOWN:", "缺证据 "),
+        ("MUST_HAVE_UNMET:", "不满足 "),
+        ("NEEDS_MANUAL_CHECK", "需人工复核"),
+    ):
+        text = text.replace(raw, name)
+    return text
+
+
 def report_candidate_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
     rows = []
     for cand in report.get("candidates") or []:
@@ -203,7 +227,7 @@ def report_candidate_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
                 "覆盖率": fmt_ratio(stats.get("coverage")),
                 "证据": f"{stats.get('verified_evidences', 0)}/{stats.get('evidences', 0)}",
                 "需复核": "是" if cand.get("needs_manual_check") else "否",
-                "风险标记": "、".join(cand.get("risk_flags") or []) or "—",
+                "风险标记": "、".join(short_flag(flag) for flag in (cand.get("risk_flags") or [])) or "—",
             }
         )
     return rows
@@ -220,7 +244,7 @@ def report_requirement_rows(candidate: dict[str, Any]) -> list[dict[str, Any]]:
                 "判定": verdict_label(item.get("verdict")),
                 "贡献分": item.get("points"),
                 "证据数": len(item.get("evidences") or []),
-                "要求原文": short(item.get("requirement_text"), 80),
+                "要求原文": short(item.get("requirement_text"), 30),
             }
         )
     return rows

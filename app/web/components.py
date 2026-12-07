@@ -29,7 +29,7 @@ CSS = """
   --atm-accent: #2563EB;
 }
 
-.block-container { padding-top: 2rem; padding-bottom: 3rem; max-width: 1180px; }
+.block-container { padding-top: 3.2rem; padding-bottom: 3rem; max-width: 1180px; }
 
 h1, h2, h3, h4 { color: var(--atm-ink); letter-spacing: -0.01em; }
 

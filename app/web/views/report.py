@@ -19,6 +19,7 @@ from app.web.display import (
     report_header,
     report_requirement_rows,
     requirement_label_map,
+    requirement_texts_from_report,
     safe_json,
     short,
     verdict_label,
@@ -76,6 +77,7 @@ def _load_session(api: MatchApi, thread_id: str) -> dict | None:
         st.session_state["job_id"] = payload["job_id"]
     if payload.get("report_id"):
         st.session_state["report_id"] = payload["report_id"]
+        _try_load_report(api, payload["report_id"])
     return payload
 
 
@@ -112,9 +114,17 @@ def _render_draft(session_payload: dict) -> None:
     m5.metric("证据不足", stats.get("UNKNOWN", 0))
 
     if draft.get("candidates"):
-        st.dataframe(draft_candidate_rows(draft), hide_index=True, width="stretch")
+        draft_rows = draft_candidate_rows(draft)
+        st.dataframe(
+            [{k: v for k, v in row.items() if k != "摘要"} for row in draft_rows],
+            hide_index=True,
+            width="stretch",
+        )
 
-    req_texts = requirement_label_map(st.session_state.get("parsed_job"))
+    req_texts = {
+        **requirement_texts_from_report(st.session_state.get("report")),
+        **requirement_label_map(st.session_state.get("parsed_job")),
+    }
     for cand in draft.get("candidates") or []:
         title = (
             f'{cand.get("candidate_id")} · {cand.get("summary", "")[:50] if cand.get("summary") else "（无摘要）"}'
@@ -206,7 +216,7 @@ def _render_report(report: dict) -> None:
     m1.metric("最高分", head["best_score"])
     m2.metric("平均分", head["average"])
     m3.metric("候选人数", head["candidates"])
-    m4.metric("整体建议", head["recommendation"])
+    m4.metric("整体建议", head["recommendation"].split("（")[0])
     st.markdown(
         f'<div class="atm-hint">报告 {head["report_id"]} · 岗位 {head["job_id"]} · '
         f'会话 {head["thread_id"]} · 批准于 {head["approved_at"]}</div>',

@@ -15,6 +15,7 @@ from app.web.display import (
     recall_filter_line,
     report_requirement_rows,
     requirement_label_map,
+    requirement_texts_from_report,
     short,
     verdict_label,
     verdict_rows,
@@ -206,7 +207,10 @@ def render(api: MatchApi, config: WebConfig) -> None:
 
     draft_map = _draft_map(session_payload)
     report_map = _report_map(report)
-    req_texts = requirement_label_map(st.session_state.get("parsed_job"))
+    req_texts = {
+        **requirement_texts_from_report(st.session_state.get("report")),
+        **requirement_label_map(st.session_state.get("parsed_job")),
+    }
 
     for item in recall.get("candidates") or []:
         cid = item.get("candidate_id")

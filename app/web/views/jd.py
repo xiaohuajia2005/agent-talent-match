@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
-from app.web.components import page_header, pill_html, section
+from app.web.components import chips_html, page_header, pill_html, section
 from app.web.config import WebConfig
 from app.web.display import recall_filter_line, safe_json, short
 from app.web.library import (
@@ -70,16 +70,23 @@ def _render_pool(profiles, aggregate) -> None:
     with chart_left:
         st.caption("技能标签分布（Top 8）")
         top_skills = dict(list(aggregate["skills"].items())[:8])
-        st.bar_chart(pd.DataFrame({"简历数": list(top_skills.values())}, index=list(top_skills)), height=180)
+        st.bar_chart(
+            pd.DataFrame({"简历数": list(top_skills.values())}, index=list(top_skills)),
+            height=180,
+            width="stretch",
+        )
     with chart_right:
         st.caption("城市分布")
         cities_chart = aggregate["cities"]
-        st.bar_chart(pd.DataFrame({"简历数": list(cities_chart.values())}, index=list(cities_chart)), height=180)
+        st.bar_chart(
+            pd.DataFrame({"简历数": list(cities_chart.values())}, index=list(cities_chart)),
+            height=180,
+            width="stretch",
+        )
 
     st.markdown(
-        '<div class="atm-hint">工作年限分布：'
-        + " · ".join(f"{bucket} {count}" for bucket, count in aggregate["years_buckets"].items())
-        + "</div>",
+        '<div class="atm-hint" style="margin:6px 0 2px">工作年限分布</div>'
+        + chips_html([(f"{bucket} · {count}", "idle") for bucket, count in aggregate["years_buckets"].items()]),
         unsafe_allow_html=True,
     )
 
