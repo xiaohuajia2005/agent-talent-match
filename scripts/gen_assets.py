@@ -293,6 +293,52 @@ def write_vectors(*, force: bool, dry_run: bool) -> list[dict[str, Any]]:
     return results
 
 
+# ---------- 纯离线派生：不调模型，从已落盘的 raw 图裁出报告用的横带 ----------
+DERIVED_ASSETS: list[tuple[str, str, int, int]] = [
+    # (源 raw 名, 目标 webp 名, 宽, 高)
+    ("hero-bg", "hero-band", 1600, 480),
+]
+
+
+def derive_assets(*, force: bool, dry_run: bool) -> list[dict[str, Any]]:
+    """把 raw 原图按目标比例中心裁切并压成 webp（报告横幅按 1600x480 使用）。
+
+    与模型生成解耦：没有 API Key 也能重跑，保证报告里的横幅尺寸可复现。
+    """
+    results: list[dict[str, Any]] = []
+    for source_name, target_name, width, height in DERIVED_ASSETS:
+        source = RAW_DIR / f"{source_name}.png"
+        target = ASSET_DIR / f"{target_name}.webp"
+        if dry_run:
+            results.append({"asset": target_name, "status": "dry-run", "kind": "derived",
+                            "size": f"{width}x{height}", "source": str(source.relative_to(PROJECT_ROOT)),
+                            "target": str(target.relative_to(PROJECT_ROOT))})
+            continue
+        if target.exists() and not force:
+            results.append({"asset": target_name, "status": "skipped",
+                            "path": str(target.relative_to(PROJECT_ROOT)), "bytes": target.stat().st_size})
+            continue
+        if not source.exists():
+            results.append({"asset": target_name, "status": "missing_source",
+                            "expected": str(source.relative_to(PROJECT_ROOT))})
+            continue
+        from PIL import Image
+
+        image = Image.open(source).convert("RGB")
+        ratio = max(width / image.width, height / image.height)
+        frame = image.resize((round(image.width * ratio), round(image.height * ratio)), Image.LANCZOS)
+        left = (frame.width - width) // 2
+        top = (frame.height - height) // 2
+        frame = frame.crop((left, top, left + width, top + height))
+        tmp = target.with_suffix(".tmp.png")
+        frame.save(tmp, format="PNG")
+        size, quality = to_webp(tmp, target, MAX_BYTES)
+        tmp.unlink(missing_ok=True)
+        results.append({"asset": target_name, "status": "written", "bytes": size, "quality": quality,
+                        "size": f"{width}x{height}", "path": str(target.relative_to(PROJECT_ROOT))})
+    return results
+
+
 def compress_only() -> int:
     """把 assets/img/raw/*.png 压成 webp（模型出图与压缩解耦，方便换模型）。"""
     results = []
@@ -320,11 +366,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="已存在的素材也重新生成")
     parser.add_argument("--only", default="", help="只处理指定素材名（逗号分隔）")
     parser.add_argument("--compress-only", action="store_true", help="只压缩 assets/img/raw/*.png")
+    parser.add_argument("--derive", action="store_true", help="只从 raw 派生固定尺寸素材（如 1600x480 报告横幅）")
     parser.add_argument("--retries", type=int, default=3, help="单张失败重试次数")
     args = parser.parse_args(argv)
 
     if args.compress_only:
         return compress_only()
+
+    if args.derive:
+        derived = derive_assets(force=args.force, dry_run=args.dry_run)
+        ok = all(item["status"] in ("written", "skipped", "dry-run") for item in derived)
+        print(json.dumps({"ok": ok, "results": derived}, ensure_ascii=False, indent=2))
+        return 0 if ok else 1
 
     wanted = {item.strip() for item in args.only.split(",") if item.strip()}
     targets = [spec for spec in ASSETS if not wanted or spec.name in wanted]
