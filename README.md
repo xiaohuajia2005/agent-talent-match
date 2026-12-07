@@ -37,6 +37,22 @@ flowchart TD
   F -->|approve 定稿| H[MatchReport<br/>evidence + verified + score_breakdown]
   F -->|re_evaluate ≤2 次| E
 ```
+
+## 界面速览
+
+真实跑起来的样子（数据为脱敏样例；截图取自 `docs/demo/` 的演示链路，原图见 `docs/screenshots/`）。
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/01-home.webp" alt="首页与依赖链路状态"><br><sub><b>首页</b>：四个依赖服务（Ollama / Qdrant / FastAPI / LLM）实时链路状态 + 六步步骤条</sub></td>
+    <td width="50%"><img src="docs/screenshots/02-resume.webp" alt="简历上传与结构化"><br><sub><b>简历上传</b>：PDF 进，结构化画像 + 4 路命名向量 + 原文分块出</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/03-candidates.webp" alt="召回候选列表"><br><sub><b>召回候选</b>：判定前统一显示为「待评」，不拿 0 分冒充结论</sub></td>
+    <td width="50%"><img src="docs/screenshots/04-evidence.webp" alt="逐条判定与原文证据"><br><sub><b>逐条判定</b>：MET/PARTIALLY_MET 徽章 + 「已回查」+ 命中的原文片段与字符偏移</sub></td>
+  </tr>
+</table>
+
 ## 快速开始（Quick Start）
 
 **① 起依赖（Qdrant + API）**
