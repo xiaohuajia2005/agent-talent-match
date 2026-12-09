@@ -129,6 +129,14 @@ def _render_note(api: MatchApi, candidate_id: str, note: dict) -> None:
             st.caption(f"最近更新：{note['updated_at'][:19].replace('T', ' ')}（UTC）")
 
 
+def _iframe(url: str, height: int = 520) -> None:
+    """内嵌一个 URL：新版本用 st.iframe，老版本退回 components.v1（同语义）。"""
+    if iframe := getattr(st, "iframe", None):
+        iframe(url, height=height)
+    else:  # pragma: no cover - 老版 Streamlit 兼容分支
+        st.components.v1.iframe(url, height=height)
+
+
 def _render_resume(api: MatchApi, candidate_id: str, resume: dict | None) -> None:
     if resume:
         st.caption(f'{resume.get("filename")} · {resume.get("size_bytes", 0) // 1024} KB')
@@ -140,10 +148,16 @@ def _render_resume(api: MatchApi, candidate_id: str, resume: dict | None) -> Non
             # 原件在对象存储：浏览器自己跟 302 去云端，服务端不再下载/转发 PDF 字节
             # （这是上云后最重要的一条性能收益：省掉「云端→本机→浏览器」的中转带宽）
             st.caption(f"原件在云端（{resume.get('storage_backend') or 's3'}）：由浏览器直连对象存储")
-            st.components.v1.iframe(endpoint, height=520)
+            _iframe(endpoint)
             st.link_button("下载原件（云端直链）", endpoint, width="stretch")
+            # 兜底预览必须点一下才加载：st.expander 的正文在服务端照样会执行，
+            # 无条件放 st.pdf 就等于每次进详情都下载一遍字节，直连就白做了。
             with st.expander("预览打不开？改用后端中转预览（会占用本机带宽）", expanded=False):
-                _render_inline_pdf(api, candidate_id, resume)
+                relay_key = f"resume-relay-{candidate_id}"
+                if st.button("加载中转预览", key=f"{relay_key}-btn"):
+                    st.session_state[relay_key] = True
+                if st.session_state.get(relay_key):
+                    _render_inline_pdf(api, candidate_id, resume)
             return
 
         # 本地 BLOB 形态：后端直接吐字节，行为与改造前一致
@@ -179,7 +193,7 @@ def _render_inline_pdf(api: MatchApi, candidate_id: str, resume: dict) -> None:
             shown = False
     if not shown:
         browser_base = getattr(api, "public_base_url", None) or api.base_url
-        st.components.v1.iframe(f"{browser_base}/talent/{candidate_id}/resume", height=520)
+        _iframe(f"{browser_base}/talent/{candidate_id}/resume")
     st.download_button(
         "下载简历 PDF",
         data,
