@@ -23,7 +23,13 @@ from typing import Any
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 
-from app.storage.base import StorageClient, StorageError, StoredObject, build_object_key
+from app.storage.base import (
+    StorageClient,
+    StorageError,
+    StoredObject,
+    build_object_key,
+    content_disposition,
+)
 
 _KEYS_RE = re.compile(r"<Key>(.*?)</Key>.*?<Size>(\d+)</Size>", re.S)
 
@@ -111,7 +117,7 @@ class OssStorageClient(StorageClient):
             raise StorageError("空文件不上传")
         key = build_object_key(filename, prefix or self.key_prefix, content=file_bytes)
         headers = self._header_auth("PUT", key, content_type=content_type)
-        headers["Content-Disposition"] = f'inline; filename="{filename}"'
+        headers["Content-Disposition"] = content_disposition(filename)
         try:
             resp = self._requests().put(
                 self._object_url(key), data=file_bytes, headers=headers, timeout=self.timeout_seconds

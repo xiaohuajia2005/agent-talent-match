@@ -17,6 +17,7 @@ import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 _SAFE_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -78,6 +79,18 @@ def build_object_key(filename: str, prefix: str = "resumes", *, content: bytes =
     day = datetime.now(timezone.utc).strftime("%Y/%m/%d")
     digest = hashlib.sha256(content).hexdigest()[:12] if content else uuid.uuid4().hex[:12]
     return f"{prefix.strip('/')}/{day}/{digest}-{safe_filename(filename)}"
+
+
+def content_disposition(filename: str) -> str:
+    """浏览器内联预览用的 Content-Disposition。
+
+    HTTP 头只认 latin-1，中文文件名直接写进 `filename="…"` 会让 requests 抛
+    `'latin-1' codec can't encode character`（真实简历名全是中文，P10.1 实测踩到）。
+    这里用 RFC 5987 的双写：ASCII 兜底名 + `filename*=UTF-8''…` 给现代浏览器。
+    """
+    ascii_name = (safe_filename(filename) or "resume.pdf").replace('"', "")
+    encoded = quote(filename or "", safe="")
+    return f'inline; filename="{ascii_name}"; filename*=UTF-8\'\'{encoded}'
 
 
 class StorageClient(ABC):

@@ -5,7 +5,13 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.storage.base import StorageClient, StorageError, StoredObject, build_object_key
+from app.storage.base import (
+    StorageClient,
+    StorageError,
+    StoredObject,
+    build_object_key,
+    content_disposition,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +92,7 @@ class S3StorageClient(StorageClient):
                 Body=file_bytes,
                 ContentType=content_type,
                 # 浏览器内联预览 PDF，而不是下载
-                ContentDisposition=f'inline; filename="{filename}"',
+                ContentDisposition=content_disposition(filename),
             )
         except StorageError:
             raise
