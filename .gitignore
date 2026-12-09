@@ -35,6 +35,8 @@ data/*.sqlite3
 data/*.sqlite-journal
 data/*.sqlite-wal
 data/*.sqlite-shm
+data/*.sqlite.bak-*
+data/*.bak
 data/*.db
 checkpoints.sqlite
 checkpoints.sqlite-*
