@@ -241,6 +241,18 @@ curl -s http://127.0.0.1:8080/talent -H "Authorization: Bearer <token>"   # → 
 
 细节（错误码表、事务边界、token 放 query 的取舍）见 `docs/auth.md`。
 
+## 前端登录、路由守卫与账号管理（P8-鉴权）
+
+前端不再有「裸奔」的演示页：没有 token 就只看到一张居中的登录卡片。
+
+- **入口守卫**：`app/web/app.py::main` 先读 `session_state["jwt_token"]`；未登录时用一段 CSS 把侧栏（含折叠把手与左边缘热区）整块隐藏，业务页一行都不执行，再画「登录 / 邀请码注册」双 Tab 卡片（蓝灰基调、白卡阴影、提示条自绘，不用 `st.error`）。
+- **请求带票**：`MatchApi(token_provider=...)` 每次请求现读会话里的 token 再注入 `Authorization: Bearer`，登录/退出后不用重建客户端；缓存函数把 token 放进缓存键，换账号不串数据。
+- **401 回登录页**：带 token 的请求拿到 401 就清会话 → 提示「登录已过期」→ `st.rerun()`；登录表单自己的 401（口令错）不带 token，仍按普通错误显示。
+- **侧栏账号区**：菜单下方「欢迎，[用户名]」+ 角色胶囊 + 「退出登录」；「账号管理」入口只对 admin 渲染，普通用户手改 URL 也会被打回「岗位管理」。
+- **账号管理页**：用户列表（KPI + 每行角色/状态/创建时间，自己那行显示「不可停用自己」）、停用/启用、生成邀请码（0–365 天有效，成功后 `st.code()` 展示，复制发给新同事即可注册）。
+
+真实链路验收：匿名只见双 Tab → admin 登录见「账号管理」并成功发码 → 退出后用该码注册新账号 → 新账号登录成功且看不到「账号管理」。
+
 ## Known Limitations
 
 - **P2-06 判定准确率缺黄金集**：Requirement Verdict Accuracy 目前无法计算，报告里显式写"数据未接入"。人工标注 ≥100 条判定黄金集落地后，该指标会自动从"未接入"变成真值——因为读的是产物文件，不是写死的字符串。
@@ -254,4 +266,4 @@ curl -s http://127.0.0.1:8080/talent -H "Authorization: Bearer <token>"   # → 
 > 基于 FastAPI + Qdrant + LangGraph 的简历-JD 匹配系统：候选人 5 路 / 岗位 4 路命名向量分粒度召回，RRF 融合且硬过滤下推到向量库 Filter 层；LangGraph 有状态精判逐条产出 verdict，每条结论强制引用原文 chunk 与字符偏移；`evidence_verifier` 做 range→length→exact-match 三重复核，`verified=False` 的结论降级、不计分并打风险标记；Docker Compose 编排 Qdrant，集成测试与证据核验用例共 297 passed / 4 skipped，契约校验 0 ERROR / 0 WARN。
 ## 文档索引
 
-`docs/architecture.md`（分层与数据流）· `docs/api.md`（端点与错误码）· `docs/evidence-rules.md`（证据规则）· `docs/weights.md`（权重与打分）· `docs/observability.md`（追踪与日志）· `docs/storage.md`（简历原件上云）· `docs/frontend-performance.md`（前端缓存与阶段反馈）· `docs/auth.md`（JWT 与邀请码）· `docs/adr/`（设计取舍）· `docs/release-checklist.md`（发布验收）· `docs/demo.md`（演示脚本）
+`docs/architecture.md`（分层与数据流）· `docs/api.md`（端点与错误码）· `docs/evidence-rules.md`（证据规则）· `docs/weights.md`（权重与打分）· `docs/observability.md`（追踪与日志）· `docs/storage.md`（简历原件上云）· `docs/frontend-performance.md`（前端缓存与阶段反馈）· `docs/auth.md`（JWT、登录页与账号管理）· `docs/adr/`（设计取舍）· `docs/release-checklist.md`（发布验收）· `docs/demo.md`（演示脚本）

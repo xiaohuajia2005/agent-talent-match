@@ -3,13 +3,16 @@
 信息结构（V2 蓝灰版）：
 - 首页 = 岗位管理：岗位卡片列表，点「查看 JD 详情」进二级页，可返回；
 - 人才库 = 通讯录：按岗位切 tab、左侧 A-Z 索引、人物卡片（LLM 评分 + 匹配度进度条）；
-- 侧栏只留 5 个入口（岗位管理 / 人才库 / 简历入库 / 匹配中心 / 评测与设置），
-  匹配中心内部再分「执行匹配 / 候选结果 / 报告审批」，避免八个入口挤在一起；
+- 侧栏 5 个入口（岗位管理 / 人才库 / 简历入库 / 匹配中心 / 评测与设置），
+  匹配中心内部再分「执行匹配 / 候选结果 / 报告审批」，避免入口挤成一排；
+- P8：未登录只渲染「登录 / 邀请码注册」双 Tab 卡片，侧栏与业务页全部隐藏；
+  登录后侧栏底下有「欢迎，xxx + 退出登录」，admin 额外多一个「账号管理」；
 - 侧栏收起后留 10px 热区，鼠标移入自动展开，不会「收起来就回不来」。
 """
 
 from __future__ import annotations
 
+import html
 import sys
 from pathlib import Path
 
@@ -27,10 +30,20 @@ sys.path.insert(0, _root)
 if "app" in sys.modules and not hasattr(sys.modules["app"], "__path__"):
     del sys.modules["app"]  # 兜底：清掉可能已被误解析的 `app` 模块
 
-from app.web.api_client import ApiError, MatchApi  # noqa: E402
-from app.web.components import inject_theme  # noqa: E402
+from app.web.api_client import ApiError, MatchApi, set_unauthorized_handler  # noqa: E402
+from app.web.auth_state import (  # noqa: E402
+    current_token,
+    current_user,
+    is_admin,
+    pop_flash,
+    set_flash,
+    sign_in,
+    sign_out,
+)
+from app.web.components import TONE_COLORS, inject_theme  # noqa: E402
 from app.web.config import WebConfig  # noqa: E402
 from app.web.views import (  # noqa: E402
+    accounts,
     jobs,
     resume,
     shell,
@@ -43,6 +56,7 @@ PAGES = {
     "简历入库": resume.render,
     "匹配中心": shell.match_center,
     "评测与设置": shell.eval_settings,
+    "账号管理": accounts.render,
 }
 
 # 侧栏顺序 + 每项的 CSS 钩子（图标与悬停说明都挂在 .st-key-nav-* 上，见 streamlit_custom.css）
@@ -70,6 +84,8 @@ _ALIASES = {
     "评测": "评测与设置",
     "评测面板": "评测与设置",
     "设置": "评测与设置",
+    "用户管理": "账号管理",
+    "邀请码": "账号管理",
 }
 _TAB_HINTS = {
     "智能匹配": "执行匹配",
@@ -84,6 +100,50 @@ _TAB_HINTS = {
     "评测面板": "评测",
     "设置": "设置",
 }
+
+# 登录表单的控件键：固定 key 才能让「注册成功 → 账号预填」和「退出 → 再登录」都留着输入值
+GATE_USER_KEY = "gate-username"
+GATE_PASS_KEY = "gate-password"
+
+# 未登录时把侧栏（含折叠把手与热区）彻底藏掉：只剩一张居中的登录卡片
+GATE_CSS = """
+section[data-testid="stSidebar"], .atm-side-hot { display: none !important; }
+.atm-gate { text-align: center; margin: 6vh auto 14px; }
+.atm-gate__brand { display: inline-flex; align-items: center; gap: 10px; }
+.atm-gate__mark {
+  width: 34px; height: 34px; border-radius: 10px; background: var(--v2-blue, #2563EB);
+  color: #fff; font-weight: 800; font-size: .95rem; display: inline-flex;
+  align-items: center; justify-content: center; letter-spacing: .02em;
+}
+.atm-gate__name { font-size: 1.45rem; font-weight: 800; color: var(--v2-ink, #0F172A); }
+.atm-gate__sub { margin-top: 6px; font-size: .86rem; color: var(--v2-ink-3, #64748B); }
+.atm-gate__msg {
+  margin: 10px 0 12px; padding: 10px 14px; border: 1px solid; border-radius: 10px;
+  font-size: .86rem; line-height: 1.5; white-space: pre-wrap;
+}
+.st-key-gate-card {
+  background: #FFFFFF; border: 1px solid var(--v2-line, #E2E8F0); border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(15,23,42,.06); padding: 18px 22px 22px;
+}
+.st-key-gate-card .stTabs [data-testid="stTab"] { padding: 7px 6px; }
+"""
+
+# 侧栏账号区：登录后也要生效，所以不能塞进只在未登录时注入的 GATE_CSS
+ACCOUNT_CSS = """
+.atm-side-sep { margin: 14px 0 8px; border-top: 1px solid rgba(226,232,240,.18); }
+.atm-side-user {
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+  padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,.06);
+  font-size: .86rem; color: #E2E8F0; line-height: 1.3;
+}
+.atm-side-user__name {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.atm-side-user__role {
+  flex: 0 0 auto; font-size: .72rem; padding: 2px 7px; border-radius: 999px;
+  background: rgba(37,99,235,.22); color: #BFDBFE; white-space: nowrap;
+}
+"""
 
 
 def _resolve_page() -> str:
@@ -119,55 +179,116 @@ def _secrets_map() -> dict[str, object]:
         return {}
 
 
-# ---------- P7 登录 ----------
+# ---------- P8 登录态与路由守卫 ----------
 def _token(config: WebConfig) -> str:
     """会话里的 token 优先；其次环境变量 ATM_API_TOKEN（无界面部署用）。"""
-    return str(st.session_state.get("api_token") or config.api_token or "").strip()
+    return current_token() or str(config.api_token or "").strip()
 
 
-def _render_login(config: WebConfig) -> bool:
-    """没登录就只画登录卡片，业务页一行都不渲染。返回是否已登录。"""
-    if _token(config):
-        return True
+def _token_provider(config: WebConfig):
+    """交给 MatchApi 的取值函数：每次请求都读一次会话，登录/退出后无需重建客户端。"""
+
+    def _read() -> str:
+        return _token(config)
+
+    return _read
+
+
+def _api(config: WebConfig) -> MatchApi:
+    return MatchApi(
+        st.session_state.get("api_base_url", config.api_base_url),
+        config=config,
+        token_provider=_token_provider(config),
+        on_unauthorized=_handle_expired,
+    )
+
+
+def _gate_message(text: str, tone: str = "info") -> None:
+    """登录页自绘提示条：不用 st.error 的默认大红字，改成蓝灰卡片里的语义色。"""
+    bg, fg, border = TONE_COLORS.get(tone, TONE_COLORS["info"])
+    st.markdown(
+        f'<div class="atm-gate__msg" style="background:{bg};color:{fg};border-color:{border}">'
+        f"{html.escape(text)}</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _render_gate(config: WebConfig) -> None:
+    """未登录：隐藏侧栏与业务内容，只画「登录 / 邀请码注册」双 Tab 卡片。"""
+    flash = pop_flash()
 
     st.markdown(
-        '<div class="atm-brand atm-brand--gate">'
-        '<div><span class="atm-brand__mark">AI</span>'
-        '<span class="atm-brand__name">人才匹配</span></div>'
-        '<div class="atm-brand__sub">简历 · JD · 可解释匹配</div>'
+        '<div class="atm-gate">'
+        '<div class="atm-gate__brand"><span class="atm-gate__mark">AI</span>'
+        '<span class="atm-gate__name">人才匹配</span></div>'
+        '<div class="atm-gate__sub">简历 · JD · 可解释匹配 · 邀请制</div>'
         "</div>",
         unsafe_allow_html=True,
     )
-    left, mid, right = st.columns([1, 1.1, 1])
-    with mid:
-        st.markdown("#### 登录")
-        st.caption("账号由管理员发邀请码注册；首次部署的默认管理员是 admin / ***REMOVED***。")
-        with st.form("login-form", clear_on_submit=False):
-            username = st.text_input("账号", value="admin", autocomplete="username")
-            password = st.text_input("密码", type="password", autocomplete="current-password")
-            submitted = st.form_submit_button("登录", type="primary", width="stretch")
-        if submitted:
-            api = MatchApi(config.api_base_url, config=config)
-            try:
-                with st.status("正在登录…", expanded=False) as status:
-                    body = api.login(username.strip(), password)
-                    me = body.get("user") or api.me().get("user") or {}
-                    st.write(f"已登录：{me.get('username')}（{me.get('role')}）")
-                    status.update(label="登录成功", state="complete")
-            except ApiError as exc:
-                st.error(exc.user_text())
-            else:
-                st.session_state["api_token"] = api.token
-                st.session_state["api_user"] = me
-                st.session_state["api_base_url"] = config.api_base_url
-                from app.web.cache import invalidate as invalidate_cache
 
-                invalidate_cache()  # 换人换权限，旧缓存一律作废
-                st.rerun()
-    return False
+    left, mid, right = st.columns([1, 1.25, 1])
+    with mid, st.container(key="gate-card"):
+        if flash:
+            _gate_message(flash["text"], flash["tone"])
+        login_tab, register_tab = st.tabs(["登录", "邀请码注册"])
+
+        with login_tab:
+            prefill = str(st.session_state.pop("gate_prefill_username", "") or "")
+            if prefill:
+                # 注册成功回来：把新账号灌进输入框，清掉旧密码，避免带着上一个人的密码提交
+                st.session_state[GATE_USER_KEY] = prefill
+                st.session_state[GATE_PASS_KEY] = ""
+                st.caption(f"账号 {prefill} 已创建，填密码即可登录。")
+            st.session_state.setdefault(GATE_USER_KEY, "admin")
+            with st.form("gate-login", clear_on_submit=False):
+                username = st.text_input("账号", key=GATE_USER_KEY, autocomplete="username")
+                password = st.text_input("密码", key=GATE_PASS_KEY, type="password", autocomplete="current-password")
+                submitted = st.form_submit_button("登录", type="primary", width="stretch")
+            if submitted:
+                api = _api(config)
+                try:
+                    with st.status("正在登录…", expanded=False) as status:
+                        body = api.login(username.strip(), password)
+                        user = body.get("user") or {}
+                        status.update(label=f"登录成功：{user.get('username')}", state="complete")
+                except ApiError as exc:
+                    _gate_message(exc.user_text(), "err")
+                else:
+                    st.session_state["api_base_url"] = config.api_base_url
+                    sign_in(body["access_token"], user)
+                    set_flash(f"欢迎回来，{user.get('username') or username}（{_role_label(user.get('role'))}）", "ok")
+                    st.rerun()
+
+        with register_tab:
+            st.caption("邀请码由管理员在「账号管理」里生成，一次有效；注册得到的是普通用户账号。")
+            with st.form("gate-register", clear_on_submit=False):
+                new_user = st.text_input("用户名", autocomplete="username", placeholder="3–32 位字母/数字/_.-")
+                new_pass = st.text_input("密码", type="password", autocomplete="new-password", placeholder="至少 6 位")
+                new_pass2 = st.text_input("确认密码", type="password", autocomplete="new-password")
+                invite = st.text_input("邀请码", placeholder="例如 A5RLWHP3SFP5ZWWS")
+                registered = st.form_submit_button("注册", width="stretch")
+            if registered:
+                if new_pass != new_pass2:
+                    _gate_message("两次输入的密码不一致", "err")
+                elif not (new_user.strip() and new_pass and invite.strip()):
+                    _gate_message("用户名、密码、邀请码都要填", "err")
+                else:
+                    api = _api(config)
+                    try:
+                        api.register(new_user.strip(), new_pass, invite.strip())
+                    except ApiError as exc:
+                        _gate_message(exc.user_text(), "err")
+                    else:
+                        st.session_state["gate_prefill_username"] = new_user.strip()
+                        set_flash("注册成功，请切换到「登录」Tab 登录", "ok")
+                        st.rerun()
 
 
-def _sidebar(api_base_default: str, page: str) -> None:
+def _role_label(role: object) -> str:
+    return {"admin": "管理员", "user": "普通用户"}.get(str(role or ""), str(role or "未登录"))
+
+
+def _sidebar(api_base_default: str, page: str, can_admin: bool) -> None:
     with st.sidebar:
         st.markdown(
             '<div class="atm-brand">'
@@ -177,15 +298,6 @@ def _sidebar(api_base_default: str, page: str) -> None:
             "</div>",
             unsafe_allow_html=True,
         )
-        if user := st.session_state.get("api_user"):
-            st.caption(f"当前账号：{user.get('username')}（{user.get('role')}）")
-            if st.button("退出登录", key="nav-logout", width="stretch"):
-                st.session_state.pop("api_token", None)
-                st.session_state.pop("api_user", None)
-                from app.web.cache import invalidate as invalidate_cache
-
-                invalidate_cache()
-                st.rerun()
         for name, key in NAV_ITEMS:
             st.button(
                 name,
@@ -195,6 +307,30 @@ def _sidebar(api_base_default: str, page: str) -> None:
                 on_click=_goto,
                 args=(name,),
             )
+        if can_admin:
+            st.button(
+                "账号管理",
+                key="nav-accounts",
+                type="primary" if page == "账号管理" else "secondary",
+                width="stretch",
+                on_click=_goto,
+                args=("账号管理",),
+            )
+
+        # 账号区放在菜单下面：欢迎语 + 角色 + 退出，位置固定不随页面漂移
+        user = current_user()
+        st.markdown('<div class="atm-side-sep"></div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="atm-side-user">'
+            f'<span class="atm-side-user__name">欢迎，{html.escape(str(user.get("username") or "未登录"))}</span>'
+            f'<span class="atm-side-user__role">{html.escape(_role_label(user.get("role")))}</span></div>',
+            unsafe_allow_html=True,
+        )
+        if st.button("退出登录", key="nav-logout", width="stretch"):
+            sign_out()
+            st.session_state.pop(GATE_PASS_KEY, None)  # 下次回来别带着上一个人的密码
+            set_flash("已退出登录", "info")
+            st.rerun()
 
         try:
             health = MatchApi(api_base_default, timeout=2.5).healthz()
@@ -214,6 +350,29 @@ def _sidebar(api_base_default: str, page: str) -> None:
     st.markdown('<div class="atm-side-hot"></div>', unsafe_allow_html=True)
 
 
+def _handle_expired() -> None:
+    """token 过期/被吊销：清会话 → 留一条提示 → 回登录页。
+
+    由 `api_client` 在「带 token 的请求拿到 401」时调用（包括缓存层的请求），
+    所以页面里那些 `except ApiError: st.error(...)` 不用逐处改。
+    """
+    sign_out()
+    set_flash("登录已过期，请重新登录", "warn")
+    st.rerun()
+
+
+# 缓存层（@st.cache_data）只拿得到 token 字符串，没法逐层传回调，这里注册一份全局的
+set_unauthorized_handler(_handle_expired)
+
+
+def _handle_api_error(exc: ApiError) -> None:
+    """401 统一收拾：清会话 → 提示过期 → 回登录页；其它错误照常提示。"""
+    if exc.status_code == 401:
+        _handle_expired()
+        return
+    st.error(exc.user_text())
+
+
 def main() -> None:
     st.set_page_config(
         page_title="AI 人才匹配｜岗位 · 人才库",
@@ -221,27 +380,36 @@ def main() -> None:
         layout="wide",
         initial_sidebar_state="expanded",
     )
-    inject_theme()
     # 地址三层来源：环境变量 > Streamlit secrets（云端在 App settings 里贴）> 本机默认值
     config = WebConfig.from_env(_secrets_map())
+    logged_in = bool(_token(config))
+    inject_theme(extra_css=ACCOUNT_CSS + ("" if logged_in else GATE_CSS))
 
-    # P7：没 token 就只画登录页（业务页完全不渲染，也就不会打出 401 的错）
-    if not _render_login(config):
+    # 路由守卫：没 token 只画登录/注册双 Tab，业务页一行都不渲染
+    if not logged_in:
+        _render_gate(config)
         return
 
     page = _resolve_page()
+    if page == "账号管理" and not is_admin():
+        page = "岗位管理"  # 非管理员即便手改 URL 也进不去
     st.session_state["page"] = page
-    _sidebar(config.api_base_url, page)
-    api = MatchApi(
-        st.session_state.get("api_base_url", config.api_base_url),
-        config=config,
-        token=_token(config),
-    )
+    _sidebar(config.api_base_url, page, can_admin=is_admin())
+    api = _api(config)
+
+    if flash := pop_flash():
+        with st.container():
+            bg, fg, border = TONE_COLORS.get(flash["tone"], TONE_COLORS["info"])
+            st.markdown(
+                f'<div class="atm-gate__msg" style="background:{bg};color:{fg};border-color:{border}">'
+                f"{html.escape(flash['text'])}</div>",
+                unsafe_allow_html=True,
+            )
 
     try:
         PAGES[page](api, config)
     except ApiError as exc:
-        st.error(exc.user_text())
+        _handle_api_error(exc)
     except Exception as exc:  # noqa: BLE001 - 演示层兜底，避免整页白屏
         st.error(f"页面渲染异常：{exc}")
         st.caption("先确认后端 /healthz 可用；仍失败请查看启动终端里的 traceback。")

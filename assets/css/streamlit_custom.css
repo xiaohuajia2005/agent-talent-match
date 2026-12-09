@@ -195,6 +195,18 @@ body:has(section[data-testid="stSidebar"][aria-expanded="false"]) .atm-side-foot
 .stTabs [data-baseweb="tab"] { font-size: .9rem; padding: 8px 14px; color: var(--v2-ink-2); }
 .stTabs [aria-selected="true"] { color: var(--v2-blue) !important; font-weight: 700; }
 .stTabs [data-baseweb="tab-highlight"] { background: var(--v2-blue); }
+/* Streamlit 1.5x 起 tab 换成 react-aria 结构（data-testid="stTab"），上面那组 baseweb 选择器已失效，
+   这里补一套：选中态是蓝字 + 2px 下划线，未选中的透明，不要出现灰块 */
+.stTabs [data-testid="stTab"] {
+  position: relative; background: transparent; padding: 8px 14px; color: var(--v2-ink-2);
+}
+.stTabs [data-testid="stTab"] p { margin: 0; font-weight: 600; }
+.stTabs [data-testid="stTab"][data-selected="true"] p { color: var(--v2-blue); font-weight: 700; }
+.stTabs [data-testid="stTab"] .react-aria-SelectionIndicator {
+  position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px;
+  border-radius: 2px; background: var(--v2-blue);
+}
+.stTabs [role="tablist"] { gap: 4px; border-bottom: 1px solid var(--v2-line); }
 
 /* 鑰佺粍浠堕噷鐨勭孩鑹茶楗版潯锛?atm-section h3::before锛夊湪钃濈伆鐗堥噷鐩存帴鍏虫帀锛屾敼鐢辫摑鑹插乏杈规琛ㄨ揪灞傜骇 */
 .atm-section h3::before { display: none !important; }
@@ -255,6 +267,16 @@ section[data-testid="stSidebar"] .st-key-nav-talent button:hover::after { conten
 section[data-testid="stSidebar"] .st-key-nav-resume button:hover::after { content: "上传 PDF 简历，解析后进人才库"; }
 section[data-testid="stSidebar"] .st-key-nav-match button:hover::after { content: "跑召回与精判、看候选结果、出匹配报告"; }
 section[data-testid="stSidebar"] .st-key-nav-settings button:hover::after { content: "离线评测指标、链路状态与技术栈"; }
+/* P8：账号管理（仅管理员）与退出登录同样要图标 + 悬停说明，否则 ::before 会落成一个实心方块、
+   ::after 会弹出一个空白气泡 */
+section[data-testid="stSidebar"] .st-key-nav-accounts button::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%229.4%22%20cy%3D%228.2%22%20r%3D%223.4%22%2F%3E%3Cpath%20d%3D%22M2.8%2020c0-3.4%202.9-5.6%206.6-5.6%201.3%200%202.5%20.3%203.4%20.8%22%2F%3E%3Ccircle%20cx%3D%2217.6%22%20cy%3D%2216.4%22%20r%3D%222.4%22%2F%3E%3Cpath%20d%3D%22M17.6%2013v1.2M17.6%2018.6V20M14.4%2016.4h1.2M19.6%2016.4H21%22%2F%3E%3C%2Fsvg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%229.4%22%20cy%3D%228.2%22%20r%3D%223.4%22%2F%3E%3Cpath%20d%3D%22M2.8%2020c0-3.4%202.9-5.6%206.6-5.6%201.3%200%202.5%20.3%203.4%20.8%22%2F%3E%3Ccircle%20cx%3D%2217.6%22%20cy%3D%2216.4%22%20r%3D%222.4%22%2F%3E%3Cpath%20d%3D%22M17.6%2013v1.2M17.6%2018.6V20M14.4%2016.4h1.2M19.6%2016.4H21%22%2F%3E%3C%2Fsvg%3E");
+}
+section[data-testid="stSidebar"] .st-key-nav-logout button::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M14.5%204.5H6.4A1.9%201.9%200%200%200%204.5%206.4v11.2a1.9%201.9%200%200%200%201.9%201.9h8.1%22%2F%3E%3Cpath%20d%3D%22M10%2012h10%22%2F%3E%3Cpath%20d%3D%22M16.6%208.4%2020.2%2012l-3.6%203.6%22%2F%3E%3C%2Fsvg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M14.5%204.5H6.4A1.9%201.9%200%200%200%204.5%206.4v11.2a1.9%201.9%200%200%200%201.9%201.9h8.1%22%2F%3E%3Cpath%20d%3D%22M10%2012h10%22%2F%3E%3Cpath%20d%3D%22M16.6%208.4%2020.2%2012l-3.6%203.6%22%2F%3E%3C%2Fsvg%3E");
+}
+section[data-testid="stSidebar"] .st-key-nav-accounts button:hover::after { content: "用户列表 · 停用/启用 · 生成邀请码"; }
+section[data-testid="stSidebar"] .st-key-nav-logout button:hover::after { content: "清掉本地 token，回到登录页"; }
 
 /* st.button 内部是 flex 容器，必须一起改成左对齐，否则图标在左、文字居中 */
 section[data-testid="stSidebar"] .stButton > button > div {

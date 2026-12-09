@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Callable
 
 import requests
 
@@ -66,11 +66,24 @@ _ERROR_HINTS: dict[str, str] = {
 }
 
 
+# 401 的默认处理器：`cache.py` 里的 @st.cache_data 函数只拿得到 token 字符串，
+# 没法逐层传回调，所以在入口启动时注册一个全局的。
+_UNAUTHORIZED_HANDLER: Callable[[], None] | None = None
+
+
+def set_unauthorized_handler(handler: Callable[[], None] | None) -> None:
+    """入口调用：注入「token 过期」的统一处理（清会话 + 提示 + rerun）。"""
+    global _UNAUTHORIZED_HANDLER
+    _UNAUTHORIZED_HANDLER = handler
+
+
 class MatchApi:
     """对 FastAPI 的最小封装；`session` 参数用于单测注入假传输层。
 
     P7：后端所有业务接口都要 Bearer token。token 来源优先级：
     构造参数 > WebConfig.api_token（环境变量 ATM_API_TOKEN）> 登录后由 `login()` 写入。
+    P8：token 由 `token_provider` 每次请求现取；带 token 的请求返回 401 时调用
+    `on_unauthorized`（或全局注册的那个），把用户送回登录页。
     """
 
     def __init__(
@@ -82,6 +95,8 @@ class MatchApi:
         config: WebConfig | None = None,
         public_base_url: str | None = None,
         token: str | None = None,
+        token_provider: Callable[[], str] | None = None,
+        on_unauthorized: Callable[[], None] | None = None,
     ) -> None:
         self.config = config or WebConfig.from_env()
         self.base_url = (base_url or self.config.api_base_url).rstrip("/")
@@ -92,9 +107,27 @@ class MatchApi:
         ).rstrip("/")
         self.timeout = float(timeout or self.config.api_timeout)
         self._session = session or requests.Session()
+        # P8：每次请求都重新问一次「当前 token 是谁」，登录/退出后不用重建客户端
+        self._token_provider = token_provider
+        self._on_unauthorized = on_unauthorized
         self.token = (token or self.config.api_token or "").strip()
 
     # ---------- 鉴权 ----------
+    @property
+    def token(self) -> str:
+        if self._token_provider is not None:
+            try:
+                provided = str(self._token_provider() or "").strip()
+            except Exception:  # noqa: BLE001 - 会话没起来时不能让请求直接炸
+                provided = ""
+            if provided:
+                return provided
+        return self._token
+
+    @token.setter
+    def token(self, value: str) -> None:
+        self._token = str(value or "").strip()
+
     @property
     def authed(self) -> bool:
         return bool(self.token)
@@ -115,6 +148,14 @@ class MatchApi:
 
     def me(self) -> dict[str, Any]:
         return self._request("GET", "/auth/me")
+
+    def register(self, username: str, password: str, invite_code: str) -> dict[str, Any]:
+        """凭邀请码注册（不需要 token）；成功后码即作废。"""
+        return self._request(
+            "POST",
+            "/auth/register",
+            json={"username": username, "password": password, "invite_code": invite_code},
+        )
 
     def users(self) -> dict[str, Any]:
         return self._request("GET", "/users")
@@ -177,6 +218,12 @@ class MatchApi:
             ) from exc
         except requests.RequestException as exc:  # pragma: no cover - 兜底
             raise ApiError(f"请求失败：{exc}", url=url) from exc
+        # 401 且这次确实带了 token：说明 token 过期/被吊销。交给入口注入的处理器清会话 + 回登录页；
+        # 没带 token 的 401（登录口令错）不算过期，照常把 ApiError 抛给表单显示。
+        if resp.status_code == 401 and headers.get("Authorization"):
+            handler = self._on_unauthorized or _UNAUTHORIZED_HANDLER
+            if handler is not None:
+                handler()
         return self._handle(resp, url)
 
     # ---------- 运维 / 状态 ----------

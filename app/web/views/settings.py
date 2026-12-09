@@ -30,73 +30,6 @@ def _status_line(ok: bool, text: str, detail: str = "") -> str:
     return f'<div class="atm-line"><span class="atm-dot" style="background:{tone}"></span>{text}{detail_html}</div>'
 
 
-def _render_accounts(api: MatchApi) -> None:
-    """账号管理：仅 admin 可用；user 角色这里只显示一行说明。"""
-    user = st.session_state.get("api_user") or {}
-    if not user:
-        try:
-            user = api.me().get("user") or {}
-            st.session_state["api_user"] = user
-        except ApiError:
-            user = {}
-
-    if user.get("role") != "admin":
-        section("账号与邀请码")
-        st.caption(
-            f"当前账号 {user.get('username') or '未知'}（{user.get('role') or 'user'}）："
-            "只有管理员能生成邀请码、查看用户与停用账号。"
-        )
-        return
-
-    section("账号与邀请码")
-    left, right = st.columns([1.15, 1])
-    with left:
-        if st.button("刷新用户列表", key="users-refresh"):
-            st.session_state.pop("users_cache", None)
-        users = st.session_state.get("users_cache")
-        if users is None:
-            try:
-                users = api.users().get("users") or []
-                st.session_state["users_cache"] = users
-            except ApiError as exc:
-                st.error(exc.user_text())
-                users = []
-        for item in users:
-            row, action = st.columns([4, 1])
-            row.markdown(
-                f"**{item.get('username')}** · {item.get('role')}"
-                f" · {'在用' if item.get('is_active') else '已停用'}"
-            )
-            if item.get("id") == user.get("id"):
-                action.caption("当前账号")
-                continue
-            if action.button("停用" if item.get("is_active") else "启用", key=f"user-toggle-{item['id']}"):
-                try:
-                    api.set_user_status(int(item["id"]), not item.get("is_active"))
-                except ApiError as exc:
-                    st.error(exc.user_text())
-                else:
-                    st.session_state.pop("users_cache", None)
-                    st.rerun()
-
-    with right:
-        st.caption("邀请码：一次有效，注册成功后立刻作废。")
-        days = st.number_input("有效期（天，0 = 永不过期）", min_value=0, max_value=365, value=7)
-        if st.button("生成邀请码", type="primary"):
-            try:
-                body = api.create_invitation(
-                    expires_in_days=int(days) or None, count=1
-                )
-            except ApiError as exc:
-                st.error(exc.user_text())
-            else:
-                code = body["invitations"][0]["code"]
-                st.session_state["new_invite"] = code
-                st.success(f"已生成：{code}")
-        if code := st.session_state.get("new_invite"):
-            st.code(code, language=None)
-
-
 def render(api: MatchApi, config: WebConfig) -> None:
     page_head("设置", "技术栈、模型配置与链路诊断；首页不再堆配置信息。")
 
@@ -161,8 +94,9 @@ def render(api: MatchApi, config: WebConfig) -> None:
             "地址来自 ATM_API_BASE_URL 与 ATM_PUBLIC_API_BASE_URL，改后重启前端。"
         )
 
-    # ---------- 账号与邀请码（P7，仅管理员可见）----------
-    _render_accounts(api)
+    # 账号相关的入口统一在侧栏「账号管理」页（仅 admin 可见），这里不再重复放按钮
+    if st.session_state.get("auth_user", {}).get("role") == "admin":
+        st.caption("要发邀请码或停用账号，请走左侧「账号管理」。")
 
     # ---------- 技术栈 ----------
     section("技术栈")

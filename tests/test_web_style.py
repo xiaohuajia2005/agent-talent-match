@@ -91,11 +91,17 @@ def test_streamlit_theme_config_matches_palette() -> None:
 
 
 def test_sidebar_nav_has_icons_and_hover_tips() -> None:
-    """侧栏 5 项菜单：图标是 SVG mask，悬停说明挂在 .st-key-nav-* 上，选中态用 primary 蓝底。"""
+    """侧栏菜单：图标是 SVG mask，悬停说明挂在 .st-key-nav-* 上，选中态用 primary 蓝底。
+
+    P8 起多了「账号管理」（仅 admin）与「退出登录」两项，同样要图标和悬停说明，
+    否则 `::before` 会落成一个实心方块、`::after` 会弹出空白气泡。
+    """
     css = (PROJECT_ROOT / "assets" / "css" / "streamlit_custom.css").read_text(encoding="utf-8")
-    for key in ("jobs", "talent", "resume", "match", "settings"):
+    keys = ("jobs", "talent", "resume", "match", "settings", "accounts", "logout")
+    for key in keys:
         assert f'.st-key-nav-{key} button::before' in css, f"缺少 {key} 图标规则"
-    assert css.count("data:image/svg+xml,") == 10, "5 个图标 ×（-webkit-mask-image + mask-image）"
+        assert f'.st-key-nav-{key} button:hover::after' in css, f"缺少 {key} 悬停说明"
+    assert css.count("data:image/svg+xml,") == len(keys) * 2, "每个图标 ×（-webkit-mask-image + mask-image）"
     assert '.st-key-nav-jobs button:hover::after { content: "管理录入的岗位JD' in css
     assert 'button[kind="primary"]' in css and "#2563EB" in css
 

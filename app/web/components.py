@@ -505,8 +505,11 @@ def verdict_row(verdict: str, requirement_id: str, text: str, points: Any = None
     st.markdown(verdict_row_html(verdict, requirement_id, text, points, quote), unsafe_allow_html=True)
 
 
-def inject_theme() -> None:
-    """注入全局样式 + 素材变量（hero 图 / 分区装饰）。只此一处。"""
+def inject_theme(extra_css: str = "") -> None:
+    """注入全局样式 + 素材变量（hero 图 / 分区装饰）。只此一处。
+
+    `extra_css` 给入口按状态追加的覆盖层用（例如未登录时整块隐藏侧栏）。
+    """
     import streamlit as st
 
     css = load_css()
@@ -518,7 +521,7 @@ def inject_theme() -> None:
     if hero:
         root += f"--atm-hero-img:url('{hero}');"
     root += "}"
-    st.markdown(f"<style>{root}\n{css}</style>", unsafe_allow_html=True)
+    st.markdown(f"<style>{root}\n{css}\n{extra_css}</style>", unsafe_allow_html=True)
 
 
 def hero(title: str, lead: str = "", eyebrow: str = "", meta: Sequence[tuple[str, str]] = (), *, compact: bool = False) -> None:
