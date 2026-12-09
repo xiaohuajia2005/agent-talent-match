@@ -6,11 +6,13 @@ P4 边界：只新增报告查询与 approve 落库；打分逻辑在 app/report
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from functools import lru_cache
 from typing import Any
 
 from fastapi import APIRouter, Body, File, Path, Query, Response, UploadFile
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from app import __version__
@@ -23,6 +25,7 @@ from app.ingest.pipeline import IngestPipeline
 from app.match.recall import RecallService
 from app.report.service import ReportService
 from app.report.store import resolve_db_path
+from app.storage import StorageError, get_storage
 from app.talent.catalog import QdrantCatalog, sync_profiles
 from app.talent.roster import build_rows, group_by_initial, latest_scores, profile_from_payload
 from app.talent.store import TalentStore
@@ -136,7 +139,11 @@ async def parse_resume_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
 
 @router.post("/resumes/ingest", tags=["ingest"])
 async def ingest_resume_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
-    """解析 + 多路向量化 + 原文分块，写入 Qdrant；顺带把原件与档案落到人才库。"""
+    """解析 + 多路向量化 + 原文分块，写入 Qdrant；顺带把原件与档案落到人才库。
+
+    原件（P7）：先传对象存储拿 object_key；上云失败或未配置 S3_* 时降级存本地 BLOB，
+    解析与 Qdrant 入库逻辑完全不受影响。
+    """
     data = await _read_upload(file)
     filename = file.filename or "resume.pdf"
     result = get_pipeline().ingest_resume(data, filename)
@@ -370,10 +377,42 @@ def get_catalog() -> QdrantCatalog:
     return QdrantCatalog()
 
 
+def _persist_resume(
+    candidate_id: str,
+    data: bytes,
+    filename: str,
+    *,
+    content_type: str = "application/pdf",
+) -> dict[str, Any]:
+    """把简历原件落到「云端优先、本地兜底」。
+
+    优先级：S3 上传成功 → 只存 object_key（BLOB 清空）；
+    没配 S3_* 或上传抛 StorageError → 存本地 BLOB，行为与 P6 完全一致。
+    """
+    store = get_talent_store()
+    storage = get_storage()
+    if storage is not None:
+        try:
+            stored = storage.upload_file(data, filename, content_type=content_type)
+            return store.save_resume_ref(
+                candidate_id,
+                filename=filename,
+                content_type=content_type,
+                size_bytes=len(data),
+                sha256=hashlib.sha256(data).hexdigest(),
+                object_key=stored.key,
+                public_url=stored.public_url,
+                storage_backend=stored.backend,
+            )
+        except StorageError as exc:
+            logger.warning("简历上云失败，降级为本地 BLOB（%s）：%s", candidate_id, exc)
+    return store.save_resume(candidate_id, data, filename=filename, content_type=content_type)
+
+
 def _save_talent_record(candidate_id: str, data: bytes, filename: str) -> None:
     """摄取成功后落人才档案与 PDF 原件；失败只记日志，不影响摄取结果。"""
     store = get_talent_store()
-    store.save_resume(candidate_id, data, filename=filename, content_type="application/pdf")
+    _persist_resume(candidate_id, data, filename)
     try:
         catalog = get_catalog()
         payload = next(
@@ -503,19 +542,27 @@ async def talent_resume_upload_endpoint(
     file: UploadFile = File(...),
     candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN),
 ) -> dict[str, Any]:
-    """补传简历原件（历史数据未入库时用），只存原始字节，不重新解析。"""
+    """补传简历原件（历史数据未入库时用），只存原件，不重新解析。
+
+    与摄取同一条落库路径：能上云就上云，上不去才写本地 BLOB。
+    """
     data = await _read_upload(file)
-    return get_talent_store().save_resume(
+    return _persist_resume(
         candidate_id,
         data,
-        filename=file.filename or "resume.pdf",
+        file.filename or "resume.pdf",
         content_type=file.content_type or "application/pdf",
     )
 
 
 @router.get("/talent/{candidate_id}/resume", tags=["talent"])
 def talent_resume_endpoint(candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN)) -> Response:
-    """简历原件：直接从 sqlite BLOB 读出并以 inline 方式返回。"""
+    """简历原件：云端形态返回 302 跳到对象存储，本地形态仍直接回流。
+
+    - 有 object_key 且有公开域名 → 302 到公开地址（永久、最省事）；
+    - 有 object_key 但没公开域名 → 302 到现场生成的 presigned URL（15 分钟）；
+    - 没 object_key（未上云 / 老数据）→ 保持原行为，从 sqlite BLOB inline 返回。
+    """
     record = get_talent_store().get_resume(candidate_id)
     if record is None:
         raise AppError(
@@ -523,6 +570,26 @@ def talent_resume_endpoint(candidate_id: str = Path(..., pattern=CANDIDATE_ID_PA
             f"该候选人还没有入库的简历原件：{candidate_id}",
             status_code=404,
         )
+
+    object_key = record.get("object_key") or ""
+    if object_key:
+        target = record.get("public_url") or ""
+        if not target:
+            storage = get_storage()
+            if storage is not None:
+                try:
+                    target = storage.generate_presigned_url(object_key)
+                except StorageError as exc:
+                    logger.warning("presign 失败（%s）：%s", candidate_id, exc)
+        if target:
+            # 302 而不是 307：浏览器对 iframe 里的 GET 重定向一律跟随
+            return RedirectResponse(target, status_code=302, headers={"Cache-Control": "private, max-age=60"})
+        raise AppError(
+            ErrorCode.STORAGE_UNAVAILABLE,
+            f"简历在对象存储里，但当前无法生成访问地址：{candidate_id}",
+            status_code=503,
+        )
+
     return Response(
         content=record["content"],
         media_type=record.get("content_type") or "application/pdf",

@@ -199,6 +199,18 @@ tests/          297 passed / 4 skipped（4 个为真实外部依赖集成测试�
 - **简历原件存库**：PDF 以 BLOB 存在业务库 `resume_files` 表，`GET /talent/{candidate_id}/resume` 直接返回流；历史候选人可用 `scripts/backfill_talent.py` 补档或详情页补传。
 - **视觉规范**：`#F8FAFC` 底 / `#FFFFFF` 卡片 / `#2563EB` 科技蓝强调 / `#0F172A` 深蓝灰侧栏，微软雅黑，12px 圆角 + 柔和阴影；不用米黄、不用宋体、不用大红与大亮绿。说明文字走 hover tooltip，不在正文堆小字。
 
+## 简历原件存哪：本地 BLOB 或对象存储（可选）
+
+默认不配任何东西，PDF 原件就走 sqlite BLOB，行为和以前一模一样。想要多端/云端都能看原件，把 `S3_ENDPOINT_URL / S3_ACCESS_KEY / S3_SECRET_KEY / S3_BUCKET_NAME`（可选 `S3_PUBLIC_DOMAIN`）填进 `.env`，重启后端即可：新简历先上云再解析，`GET /talent/{cid}/resume` 改成 302 跳到云端地址；已有存量用 `scripts/migrate_files_to_r2.py` 一键搬。上云失败不报错，自动降级落本地。
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_s3.py --create-bucket --set-cors   # 通道体检 + 建桶 + CORS
+.\.venv\Scripts\python.exe scripts\migrate_files_to_r2.py --dry-run          # 看清单
+.\.venv\Scripts\python.exe scripts\migrate_files_to_r2.py                    # 真迁移（幂等）
+```
+
+R2 建桶、API Token、CORS 策略、presign 语义与排错表见 `docs/storage.md`。
+
 ## Known Limitations
 
 - **P2-06 判定准确率缺黄金集**：Requirement Verdict Accuracy 目前无法计算，报告里显式写"数据未接入"。人工标注 ≥100 条判定黄金集落地后，该指标会自动从"未接入"变成真值——因为读的是产物文件，不是写死的字符串。

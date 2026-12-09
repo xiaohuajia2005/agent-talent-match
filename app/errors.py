@@ -44,6 +44,10 @@ class ErrorCode(str, Enum):
     TALENT_NOT_FOUND = "TALENT_NOT_FOUND"
     RESUME_NOT_FOUND = "RESUME_NOT_FOUND"
 
+    # 对象存储（P7：简历原件上云）
+    # 只用于「对象确实在云端，但当前签不出地址」这一种情况；上传失败一律降级，不报错
+    STORAGE_UNAVAILABLE = "STORAGE_UNAVAILABLE"
+
     # 通用
     BAD_REQUEST = "BAD_REQUEST"
     VALIDATION_ERROR = "VALIDATION_ERROR"

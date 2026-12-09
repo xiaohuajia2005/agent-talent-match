@@ -4,3 +4,6 @@
 
 pytest>=8.0,<10.0
 httpx>=0.27,<1.0
+# 对象存储单测：moto 在进程内模拟 S3 API，CI 不需要真实 R2/MinIO
+# server 额外装 moto_server，便于本地手工跑一次「真上传」验收
+moto[s3,server]>=5.0,<6.0

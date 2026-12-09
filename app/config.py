@@ -124,6 +124,22 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     allowed_upload_suffix: str = ".pdf"
 
+    # ---------- 对象存储（P7，简历原件上云）----------
+    # 兼容 Cloudflare R2 / AWS S3 / MinIO：全部走 S3 协议，只换 endpoint 与密钥。
+    # 五项（endpoint/access/secret/bucket）缺任意一项即视为未配置 → 自动降级为本地 BLOB，
+    # 本地开发与 CI 不需要任何云端凭据。
+    s3_endpoint_url: str = ""
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    s3_bucket_name: str = ""
+    # 公开读域名（R2 自定义域 / r2.dev / CDN）。留空则走 presigned URL（默认 15 分钟）
+    s3_public_domain: str = ""
+    # R2 用 "auto"；AWS 按真实 region（如 ap-northeast-1）；MinIO 随便填但必须非空
+    s3_region: str = "auto"
+    s3_key_prefix: str = "resumes"
+    s3_presign_expires: int = Field(default=900, ge=60, le=604800)
+    s3_timeout_seconds: float = 10.0
+
     # ---------- 便利属性 ----------
     @property
     def allowed_suffixes(self) -> tuple[str, ...]:
@@ -134,6 +150,18 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def s3_enabled(self) -> bool:
+        """四项必填齐全才算「配好了对象存储」，否则走本地降级。"""
+        return all(
+            [
+                self.s3_endpoint_url.strip(),
+                self.s3_access_key.strip(),
+                self.s3_secret_key.strip(),
+                self.s3_bucket_name.strip(),
+            ]
+        )
 
 
 @lru_cache(maxsize=1)
