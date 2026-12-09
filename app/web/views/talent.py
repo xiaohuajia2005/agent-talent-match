@@ -1,9 +1,16 @@
-"""人才库：手机通讯录式浏览（A-Z 索引 + 人物卡片）→ 人才详情（LLM 评价 / 备注 / 简历原件）。
+"""人才库：手机通讯录式浏览（A-Z 分组长列表 + 右侧悬浮索引）→ 人才详情（LLM 评价 / 备注 / 简历原件）。
 
 数据全部来自后端只读接口（/talent、/talent/{id}），前端不直连数据库。
+
+P9 重写了列表渲染：整段 HTML 一次 `st.markdown` 渲染，不再用 columns 拼卡片；
+右侧索引是 `components.html` 里的小 iframe（`st.markdown` 会剥掉 onclick，iframe 里的 JS 才能
+调 `scrollIntoView`），详情按钮的点击由这个 iframe 代理到页面里隐藏的 Streamlit 按钮上——
+纯 `<a href="?cand=...">` 会整页刷新，登录态就丢了，所以没走那条路。
 """
 
 from __future__ import annotations
+
+import html as html_lib
 
 import streamlit as st
 
@@ -12,9 +19,7 @@ from app.web.cache import invalidate as invalidate_cache
 from app.web.cache import talent as cached_talent
 from app.web.cache import talent_detail as cached_talent_detail
 from app.web.components import (
-    alpha,
     chips,
-    contact_card,
     detail_head,
     kpis,
     page_head,
@@ -31,6 +36,10 @@ RECOMMENDATION_TEXT = {
     "WEAK_MATCH": "弱匹配",
     "NO_MATCH": "不匹配",
 }
+
+
+def _esc(value: object) -> str:
+    return html_lib.escape(str(value or ""), quote=True)
 
 
 def _pct(value) -> str:
@@ -62,48 +71,143 @@ def _groups(rows: list[dict]) -> list[tuple[str, list[dict]]]:
     return ordered
 
 
-def _directory(rows: list[dict], prefix: str) -> None:
-    """左窄列 A-Z 索引 + 右宽列人物卡片。"""
-    groups = _groups(rows)
-    letters = [letter for letter, _items in groups]
+# ---------------------------------------------------------------- HTML 拼装
+def letter_header_html(letter: str) -> str:
+    """通讯录式字母分割：浅灰底、全宽、巨大加粗，滚动时吸顶。"""
+    return f'<div class="letter-header">{_esc(letter)}</div>'
 
-    left, right = st.columns([1, 8])
-    with left:
-        st.markdown('<div class="atm-letters__hint">索引</div>', unsafe_allow_html=True)
-        state_key = f"letter-{prefix}"
-        picked = st.session_state.get(state_key, "全部")
-        if picked != "全部" and picked not in letters:
-            picked = "全部"
-        if st.button("全部", key=f"{prefix}-letter-ALL", width="stretch",
-                     type="primary" if picked == "全部" else "secondary"):
-            st.session_state[state_key] = "全部"
-            st.rerun()
-        for letter in letters:
-            if st.button(letter, key=f"{prefix}-letter-{letter}", width="stretch",
-                         type="primary" if picked == letter else "secondary"):
-                st.session_state[state_key] = letter
+
+def candidate_card_html(row: dict) -> str:
+    """单人卡片：方形姓氏头像 + 姓名/岗位 + 匹配度进度条 + 蓝色大字匹配度 + 详情。"""
+    cid = str(row.get("candidate_id") or "")
+    name = row.get("name") or "未解析姓名"
+    avatar = (name.strip()[:1] or "?")
+    job = row.get("job_title") or "未投递"
+    badge = row.get("employment_type") or ""
+    badge_html = f'<span class="cand-card__tag">{_esc(badge)}</span>' if badge else ""
+
+    try:
+        pct = None if row.get("match_pct") is None else max(0.0, min(100.0, float(row["match_pct"])))
+    except (TypeError, ValueError):
+        pct = None
+    if pct is None:
+        pct_html = '<div class="cand-card__pct cand-card__pct--none">未评分</div>'
+        meter_html = ""
+    else:
+        pct_html = f'<div class="cand-card__pct">{pct:.0f}<small>%</small></div>'
+        meter_html = f'<div class="cand-card__meter"><i style="width:{pct:.0f}%"></i></div>'
+
+    meta_bits = []
+    if row.get("llm_score") is not None:
+        try:
+            meta_bits.append(f"LLM 评分 {float(row['llm_score']):.1f}")
+        except (TypeError, ValueError):
+            pass
+    if row.get("note"):
+        meta_bits.append("已写备注")
+    meta_html = f'<div class="cand-card__meta">{" · ".join(_esc(bit) for bit in meta_bits)}</div>' if meta_bits else ""
+
+    return (
+        f'<div class="cand-card" data-cand="{_esc(cid)}">'
+        f'<div class="cand-card__ava">{_esc(avatar)}</div>'
+        '<div class="cand-card__main">'
+        f'<div class="cand-card__line"><span class="cand-card__name">{_esc(name)}</span>{badge_html}</div>'
+        f'<div class="cand-card__job">{_esc(job)}</div>'
+        f"{meter_html}{meta_html}"
+        "</div>"
+        '<div class="cand-card__right">'
+        f"{pct_html}"
+        f'<a class="cand-card__cta" href="#cand-{_esc(cid)}" data-cand="{_esc(cid)}">详情</a>'
+        "</div>"
+        "</div>"
+    )
+
+
+def directory_html(groups: list[tuple[str, list[dict]]], *, prefix: str) -> str:
+    """把当前筛选结果拼成一整段 HTML：字母标题 + 该组全部卡片。"""
+    if not groups:
+        return '<div class="cand-list cand-list--empty">没有符合条件的人。</div>'
+    parts = ['<div class="cand-list">']
+    for letter, items in groups:
+        parts.append(f'<div id="letter-{_esc(prefix)}-{_esc(letter)}" class="letter-header">{_esc(letter)}</div>')
+        parts.extend(candidate_card_html(row) for row in items)
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def index_html(letters: list[str], *, prefix: str) -> str:
+    """右侧 A-Z 悬浮索引：只渲染库里存在的首字母，点击平滑滚到对应分组。"""
+    if not letters:
+        return ""
+    buttons = "".join(
+        f'<button type="button" onclick="atmGo(\'{_esc(letter)}\')">{_esc(letter)}</button>'
+        for letter in letters
+    )
+    return f"""<style>
+  html, body {{ margin: 0; padding: 0; background: transparent; overflow: hidden; }}
+  body {{ font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }}
+  .atm-idx {{
+    display: flex; flex-direction: column; align-items: center; gap: 1px;
+    padding: 6px 0; border-radius: 14px;
+    background: rgba(255, 255, 255, .78); backdrop-filter: blur(8px);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, .08);
+  }}
+  .atm-idx button {{
+    width: 28px; height: 24px; padding: 0; border: 0; border-radius: 8px;
+    background: transparent; color: #475569; font-size: .86rem; font-weight: 700;
+    line-height: 24px; cursor: pointer; transition: background .14s ease, color .14s ease;
+  }}
+  .atm-idx button:hover {{ background: #EFF6FF; color: #2563EB; }}
+  .atm-idx button:active {{ background: #DBEAFE; }}
+</style>
+<div class="atm-idx">{buttons}</div>
+<script>
+  function atmGo(letter) {{
+    var el = window.parent.document.getElementById("letter-{prefix}-" + letter);
+    if (el) el.scrollIntoView({{ behavior: "smooth", block: "start" }});
+  }}
+  (function bindDetail() {{
+    var doc = window.parent.document;
+    if (doc.__atmDetailBound) return;
+    doc.__atmDetailBound = true;
+    doc.addEventListener("click", function (event) {{
+      var link = event.target && event.target.closest ? event.target.closest("a.cand-card__cta") : null;
+      if (!link) return;
+      event.preventDefault();
+      var cid = link.getAttribute("data-cand") || "";
+      var btn = doc.querySelector(".st-key-cand-open-" + cid + " button");
+      if (btn) btn.click();
+    }}, true);
+  }})();
+</script>"""
+
+
+def _render_index(letters: list[str], *, prefix: str) -> None:
+    """索引是一枚 40px 宽的小 iframe，靠 CSS 钉在右侧（position: fixed）。"""
+    if not letters:
+        return
+    import streamlit.components.v1 as components
+
+    with st.container(key=f"talent-index-{prefix}"):
+        components.html(index_html(letters, prefix=prefix), height=len(letters) * 25 + 14)
+
+
+def _candidate_actions(rows: list[dict]) -> None:
+    """看不见的 Streamlit 按钮：只给索引 iframe 里的 JS 点，用来打开详情。"""
+    with st.container(key="cand-actions"):
+        for row in rows:
+            cid = str(row.get("candidate_id") or "")
+            if not cid:
+                continue
+            if st.button("打开详情", key=f"cand-open-{cid}"):
+                st.session_state["talent_cid"] = cid
                 st.rerun()
 
-    with right:
-        shown = [group for group in groups if picked in ("全部", group[0])]
-        for letter, items in shown:
-            alpha(letter)
-            for offset, row in enumerate(items):
-                index = f"{prefix}{letter}{offset}"
-                with st.container(key=f"candcard{index}"):
-                    body, action = st.columns([9, 1])
-                    with body:
-                        contact_card(
-                            row.get("name") or "未解析姓名",
-                            row.get("job_title") or "未投递",
-                            row.get("llm_score"),
-                            row.get("match_pct"),
-                            badge=row.get("employment_type") or "",
-                        )
-                    with action:
-                        if st.button("详情", key=f"cand-go-{index}", width="stretch"):
-                            st.session_state["talent_cid"] = row.get("candidate_id")
-                            st.rerun()
+
+def _render_list(rows: list[dict], prefix: str) -> None:
+    groups = _groups(rows)
+    st.markdown(directory_html(groups, prefix=prefix), unsafe_allow_html=True)
+    _render_index([letter for letter, _items in groups], prefix=prefix)
 
 
 def _render_note(api: MatchApi, candidate_id: str, note: dict) -> None:
@@ -313,7 +417,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
         return
 
     rows = payload.get("candidates") or []
-    page_head("人才库", f"共 {len(rows)} 人 · 左侧字母索引，卡片点「详情」看 LLM 评价与简历原件")
+    page_head("人才库", f"共 {len(rows)} 人 · 按姓氏首字母分组，右侧字母可直接跳转")
 
     if payload.get("warning"):
         st.warning(payload["warning"])
@@ -339,9 +443,13 @@ def render(api: MatchApi, config: WebConfig) -> None:
         title = row.get("job_title") or "未投递"
         if title not in job_titles:
             job_titles.append(title)
+
+    # 详情按钮集中渲染一份（看不见），由索引 iframe 里的 JS 代点，避免整页跳转丢登录态
+    _candidate_actions(rows)
+
     tabs = ["全部"] + job_titles[:5]
     tab_objects = st.tabs(tabs)
     for index, name in enumerate(tabs):
         with tab_objects[index]:
             subset = rows if name == "全部" else [row for row in rows if (row.get("job_title") or "未投递") == name]
-            _directory(subset, prefix=f"tab{index}")
+            _render_list(subset, prefix=f"tab{index}")

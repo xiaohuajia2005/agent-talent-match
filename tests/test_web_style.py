@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from app.web import components, quality
+from app.web.views import talent
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,10 +50,11 @@ def test_custom_css_flattens_streamlit_chrome() -> None:
     for selector in (
         '[data-testid="stExpander"] details',
         '[class*="st-key-jobcard"]',
-        '[class*="st-key-candcard"]',
+        '[class*="st-key-talent-index-"]',
         ".atm-nav__item--on",
-        ".atm-alpha",
-        ".atm-contact__ava",
+        ".letter-header",
+        ".cand-card__ava",
+        ".cand-card__meter i",
         ".atm-side-foot__dot",
     ):
         assert selector in css, f"缺少样式 {selector}"
@@ -113,19 +115,64 @@ def test_job_card_shows_salary_and_skill_tags() -> None:
     assert markup.count('class="atm-tag"') == 2
 
 
-def test_contact_card_handles_unscored_candidate() -> None:
-    scored = components.contact_card_html("张伟", "高级后端工程师", 96.0, 96.0, badge="校招")
-    assert "atm-contact__ava" in scored and "张" in scored
-    assert '<i style="width:96%">' in scored
-    assert "<b>96.0</b>" in scored and "匹配度 96%" in scored
+def _cand(cid: str, name: str, initial: str, match_pct=None, llm_score=None, job="高级后端工程师") -> dict:
+    return {
+        "candidate_id": cid,
+        "name": name,
+        "initial": initial,
+        "job_title": job,
+        "match_pct": match_pct,
+        "llm_score": llm_score,
+        "employment_type": "社招",
+    }
 
-    blank = components.contact_card_html("王强", "未投递", None, None)
-    assert "未评分" in blank and "is-none" in blank
-    assert "atm-contact__bar" not in blank, "没有匹配度时不该画进度条"
+
+def test_candidate_card_html_uses_square_avatar_and_blue_pct() -> None:
+    """卡片：方形姓氏头像（不再是按钮）、姓名+岗位、蓝色大字匹配度、详情链接。"""
+    markup = talent.candidate_card_html(_cand("cand-1", "张伟", "Z", 100.0, 96.0))
+    assert '<div class="cand-card__ava">张</div>' in markup
+    assert '<div class="cand-card__pct">100<small>%</small></div>' in markup
+    assert '<i style="width:100%"></i>' in markup
+    assert 'class="cand-card__name">张伟' in markup
+    assert "高级后端工程师" in markup and "LLM 评分 96.0" in markup
+    assert 'data-cand="cand-1"' in markup and "详情" in markup
+    # 不再出现旧通讯录类名与 Streamlit 组件痕迹
+    assert "atm-contact" not in markup and "stButton" not in markup
 
 
-def test_alpha_divider_renders_letter() -> None:
-    assert '<div class="atm-alpha">A</div>' == components.alpha_html("A")
+def test_candidate_card_handles_unscored_candidate() -> None:
+    blank = talent.candidate_card_html(_cand("cand-2", "王强", "W", None, None, job=None))
+    assert "cand-card__pct--none" in blank
+    assert "cand-card__meter" not in blank, "没有匹配度时不该画进度条"
+    assert "未投递" in blank
+
+
+def test_letter_header_and_directory_grouping() -> None:
+    """整段列表一次拼好：每组的字母标题带锚点 id，组内是卡片。"""
+    assert talent.letter_header_html("L") == '<div class="letter-header">L</div>'
+
+    rows = [
+        _cand("cand-1", "李娜", "L", 52.0, 94.24),
+        _cand("cand-3", "李雷", "L", 61.0, 88.0),
+        _cand("cand-2", "张伟", "Z", 100.0, 96.0),
+    ]
+    html = talent.directory_html(talent._groups(rows), prefix="tab0")
+    assert html.startswith('<div class="cand-list">') and html.endswith("</div>")
+    assert html.count('class="letter-header"') == 2
+    assert 'id="letter-tab0-L"' in html and 'id="letter-tab0-Z"' in html
+    assert html.index('id="letter-tab0-L"') < html.index("李娜") < html.index("李雷") < html.index('id="letter-tab0-Z"')
+    assert html.count('class="cand-card"') == 3
+    assert talent.directory_html([], prefix="tab0").count("cand-list--empty") == 1
+
+
+def test_index_html_only_lists_present_letters_and_scrolls() -> None:
+    """右侧索引只渲染库里有的首字母，点击走 scrollIntoView 平滑滚动。"""
+    html = talent.index_html(["L", "Z"], prefix="tab0")
+    assert html.count("<button") == 2 and ">L<" in html and ">Z<" in html
+    assert "atmGo('L')" in html and "atmGo('Z')" in html
+    assert 'getElementById("letter-tab0-" + letter)' in html
+    assert '{ behavior: "smooth", block: "start" }' in html
+    assert talent.index_html([], prefix="tab0") == ""
 
 
 # ---------- 2. 素材 ----------

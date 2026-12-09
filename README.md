@@ -253,6 +253,17 @@ curl -s http://127.0.0.1:8080/talent -H "Authorization: Bearer <token>"   # → 
 
 真实链路验收：匿名只见双 Tab → admin 登录见「账号管理」并成功发码 → 退出后用该码注册新账号 → 新账号登录成功且看不到「账号管理」。
 
+## 人才库通讯录式重构（P9）
+
+人才库从「左列巨大 A-Z 按钮 + `st.columns` 拼卡片」改成手机通讯录：A-Z 分组长列表 + 右侧悬浮字母索引，点字母平滑滚动，点「详情」进详情页且不掉登录态。
+
+- **一次渲染整段 HTML**：`app/web/views/talent.py::directory_html()` 按姓氏首字母分组，把「每组全宽浅灰大字母标题 + 该组全部 `.cand-card`」拼成一个字符串，`st.markdown(..., unsafe_allow_html=True)` 一次渲染；不再有 `st.columns` 卡片行，头像也不再是按钮样式的 `st.container`。
+- **右侧悬浮索引**：`position: fixed; right: 10px; top: 30%; z-index: 999` 的小 iframe（`components.html`），只渲染当前筛选结果里存在的首字母；iframe 内 `onclick` 调父页 `scrollIntoView({behavior:'smooth', block:'start'})`。
+- **为什么索引要放进 iframe**：`st.markdown` / `st.html` 会把 HTML 的 `onclick` 属性剥掉（实测渲染后为 `null`），只有 `components.html` 的 iframe 里的 JS 能跑；`<a href="?cand=...">` 走整页跳转会新建 session 丢 token，所以「详情」用捕获阶段的 click 代理去代点页面中隐藏的 Streamlit 按钮。
+- **验收口径**：index 只出现 L / W / Z（库里 3 人的首字母）；点 Z 后 `[data-testid="stMain"]` 的 `scrollTop` 由 0 变 444，`#letter-tab0-Z` 顶边 681 → 237；点「详情」进详情页后无登录门，侧栏仍在；人才库页 `stHorizontalBlock` 数量为 0。
+
+实现细节与三条 Streamlit 约束见 `docs/frontend-style.md` 第 0.4 节。
+
 ## Known Limitations
 
 - **P2-06 判定准确率缺黄金集**：Requirement Verdict Accuracy 目前无法计算，报告里显式写"数据未接入"。人工标注 ≥100 条判定黄金集落地后，该指标会自动从"未接入"变成真值——因为读的是产物文件，不是写死的字符串。

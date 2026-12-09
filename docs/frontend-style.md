@@ -27,8 +27,8 @@ Streamlit 主题同步为 `primaryColor=#2563EB`、`backgroundColor=#F8FAFC`、`
 | 侧栏 | 5 个 `st.button`（key `nav-jobs/talent/resume/match/settings`） | 深蓝灰底；图标是 `::before` 的 SVG mask；悬停说明是 `::after` 气泡；选中态 `type="primary"` 蓝底加粗；底部固定「后端在线 vX」 |
 | 岗位卡片 | `[class*="st-key-jobcard"]` + `.atm-jobcard` | 岗位名大字 + 薪资蓝字 + 浅灰元信息 + 浅蓝标签；hover 边框变蓝、阴影加深 |
 | 岗位详情 | `active_job_id` 路由 | 顶部「← 返回岗位列表」清状态；右侧「用这个 JD 开始匹配」 |
-| 人才库 | `st.tabs` 按岗位 + `columns([1, 8])` | 左列 A-Z 索引（只列有数据的字母）；右列 `.atm-alpha` 巨大浅灰字母分隔 + `.atm-contact` 卡片 |
-| 人物卡片 | `.atm-contact` | 圆形首字母头像 + 姓名/投递岗位 + 匹配度进度条 + 右侧大字 LLM 评分（未评分浅灰） |
+| 人才库 | `st.tabs` 按岗位 + 一整段 HTML（`talent.directory_html`）+ 右侧 `position: fixed` 索引 iframe | 按姓氏首字母分组；每组 `.letter-header` 全宽浅灰大字母（吸顶）；不用 `st.columns` 拼卡片行 |
+| 人物卡片 | `.cand-card`（纯 HTML，`talent.candidate_card_html`） | 方形蓝灰渐变头像 + 姓名/岗位 + 进度条 + 右侧 `#2563EB` 大字匹配度 + 圆角胶囊「详情」 |
 | 二级导航 | 主区 `st.radio(horizontal)` + `.block-container [data-testid="stRadio"]` 覆盖 | 匹配中心（执行匹配/候选结果/报告审批）、评测与设置（评测/设置）只渲染当前子页 |
 | 容器卡片化 | `[data-testid="stVerticalBlockBorderWrapper"]` / `[data-testid="stExpander"] details` | 纯白底、1px `#E2E8F0`、12px 圆角、`--v2-shadow` |
 | 去原生装饰 | `[data-testid="stDecoration"]`、`.atm-hero::after`、`.atm-hero--image` | 顶部渐变条、hero 粉红光斑、红粉底图全部隐藏 |
@@ -37,6 +37,16 @@ Streamlit 主题同步为 `primaryColor=#2563EB`、`backgroundColor=#F8FAFC`、`
 
 `assets/css/global.css`（老组件基线）→ `assets/css/app.css`（工作台令牌层）→ `assets/css/streamlit_custom.css`（硬覆盖层，最后加载）。
 `app/web/components.py::load_css()` 按此顺序拼接；改 CSS 后必须重启 Streamlit 进程（`load_css` 有 `lru_cache`）。
+
+### 0.4 人才库通讯录（P9）
+
+目标是对齐手机通讯录：左侧 A-Z 分组长列表、右侧悬浮字母索引、点字母平滑滚动。三条 Streamlit 硬约束决定了实现方式（都实测过）：
+
+1. **`st.markdown` 与 `st.html` 会把 HTML 里的 `onclick` 全部剥掉**，渲染后 `element.getAttribute('onclick')` 为 `null`，写在 markdown 里的 `onclick` 点了没反应。所以索引栏不能是 markdown，而是一枚 `st.components.v1.html` 的 40px 宽 iframe，外层容器 `.st-key-talent-index-*` 用 `position: fixed; right: 10px; top: 30%; z-index: 999` 钉在右侧；iframe 与父页同源，里面的 `onclick` 直接调 `window.parent.document.getElementById('letter-tab{N}-' + letter).scrollIntoView({behavior:'smooth', block:'start'})`。
+2. **整页跳转会丢登录态**（`?cand=xxx` 走新 session，`st.session_state` 里的 `jwt_token` 清空），所以「详情」不是真链接，而是 `<a class="cand-card__cta" data-cand="...">`：索引 iframe 里注册一次捕获阶段 click 代理，命中后 `preventDefault()`，再代点页面中隐藏的 Streamlit 按钮 `.st-key-cand-open-{cid} button`；按钮回调写 `session_state["talent_cid"]` 并 `st.rerun()`。
+3. **隐藏按钮不能用 `display: none`**，否则 JS 的 `click()` 无效；用 `position: absolute; left: -10000px; width/height: 1px; opacity: 0` 移出视口。
+
+渲染结构：`directory_html()` 拼「字母标题 + 该组全部卡片」一次 `st.markdown`；字母锚点 id 带 tab 前缀（`letter-tab0-L`）避免多 tab 重复 id。索引只渲染当前筛选结果里存在的字母，每个 tab 各有一份索引 iframe，未激活面板被隐藏，视觉上只有一份。改这套渲染前先看 `tests/test_web_style.py` 里的结构断言。
 
 ---
 

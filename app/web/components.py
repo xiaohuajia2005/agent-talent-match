@@ -429,51 +429,6 @@ def job_card_html(title: str, salary: str, meta: str, tags: Iterable[str] = (), 
     )
 
 
-def contact_card_html(
-    name: str,
-    job_title: str,
-    score: Any = None,
-    match_pct: Any = None,
-    badge: str = "",
-) -> str:
-    """通讯录人物卡片：圆形首字母头像 + 姓名/岗位 + 匹配度进度条 + 右侧大字 LLM 评分。"""
-    label = (name or "?").strip()[:1] or "?"
-    if score is None:
-        score_html = '<b class="is-none">未评分</b><span>LLM 评分</span>'
-    else:
-        try:
-            score_html = f"<b>{float(score):.1f}</b><span>LLM 评分</span>"
-        except (TypeError, ValueError):
-            score_html = '<b class="is-none">未评分</b><span>LLM 评分</span>'
-    if match_pct is None:
-        bar_html = ""
-        pct_html = '<div class="atm-contact__pct">匹配度 —</div>'
-    else:
-        try:
-            pct = max(0.0, min(100.0, float(match_pct)))
-        except (TypeError, ValueError):
-            pct = 0.0
-        bar_html = f'<div class="atm-contact__bar"><i style="width:{pct:.0f}%"></i></div>'
-        pct_html = f'<div class="atm-contact__pct">匹配度 {pct:.0f}%</div>'
-    badge_html_part = f'<span class="atm-tag atm-tag--ghost">{esc(badge)}</span>' if badge else ""
-    return (
-        '<div class="atm-contact">'
-        f'<div class="atm-contact__ava">{esc(label)}</div>'
-        '<div class="atm-contact__body">'
-        f'<div class="atm-contact__name">{esc(name or "未解析姓名")}{badge_html_part}</div>'
-        f'<div class="atm-contact__job">{esc(job_title or "未投递")}</div>'
-        f"{bar_html}{pct_html}"
-        "</div>"
-        f'<div class="atm-contact__score">{score_html}</div>'
-        "</div>"
-    )
-
-
-def alpha_html(letter: str) -> str:
-    """通讯录式分组分割线：巨大的浅灰字母。"""
-    return f'<div class="atm-alpha">{esc(letter)}</div>'
-
-
 # ---------- Streamlit 薄封装 ----------
 def page_head(title: str, sub: str = "", actions: str = "") -> None:
     import streamlit as st
@@ -589,21 +544,3 @@ def job_card(title: str, salary: str, meta: str, tags: Iterable[str] = (), state
     import streamlit as st
 
     st.markdown(job_card_html(title, salary, meta, tags, state), unsafe_allow_html=True)
-
-
-def contact_card(
-    name: str,
-    job_title: str,
-    score: Any = None,
-    match_pct: Any = None,
-    badge: str = "",
-) -> None:
-    import streamlit as st
-
-    st.markdown(contact_card_html(name, job_title, score, match_pct, badge), unsafe_allow_html=True)
-
-
-def alpha(letter: str) -> None:
-    import streamlit as st
-
-    st.markdown(alpha_html(letter), unsafe_allow_html=True)

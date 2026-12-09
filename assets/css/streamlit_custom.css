@@ -121,36 +121,6 @@ body:has(section[data-testid="stSidebar"][aria-expanded="false"]) .atm-side-foot
 }
 .atm-tag--ghost { background: #F1F5F9; color: var(--v2-ink-2); font-weight: 500; }
 
-/* ---------- 浜烘墠搴撻€氳褰?---------- */
-.atm-alpha {
-  font-size: 2.1rem; font-weight: 800; color: #E2E8F0; letter-spacing: .04em;
-  line-height: 1; margin: 18px 0 8px; border-bottom: 1px solid var(--v2-line);
-  padding-bottom: 6px;
-}
-.atm-alpha:first-child { margin-top: 4px; }
-.atm-contact { display: flex; align-items: center; gap: 14px; }
-.atm-contact__ava {
-  flex: 0 0 46px; width: 46px; height: 46px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--v2-blue-weak); color: var(--v2-blue-dark);
-  font-size: 1.06rem; font-weight: 700;
-}
-.atm-contact__body { flex: 1 1 auto; min-width: 0; }
-.atm-contact__name { font-size: 1rem; font-weight: 700; color: var(--v2-ink); display: flex; align-items: center; gap: 8px; }
-.atm-contact__job { margin-top: 3px; font-size: .82rem; color: var(--v2-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.atm-contact__bar {
-  margin-top: 8px; height: 6px; border-radius: 999px; background: #EEF2F7; overflow: hidden;
-}
-.atm-contact__bar i { display: block; height: 100%; border-radius: 999px; background: var(--v2-blue); }
-.atm-contact__pct { margin-top: 5px; font-size: .74rem; color: var(--v2-ink-3); }
-.atm-contact__score { flex: 0 0 auto; text-align: right; padding-left: 10px; }
-.atm-contact__score b { display: block; font-size: 1.7rem; line-height: 1.1; color: var(--v2-ink); font-variant-numeric: tabular-nums; }
-.atm-contact__score span { font-size: .72rem; color: var(--v2-ink-3); }
-.atm-contact__score b.is-none { color: #CBD5E1; font-size: 1rem; font-weight: 600; }
-
-/* A-Z 绱㈠紩锛氱珫鎺掔獎鏉?*/
-.atm-letters { display: flex; flex-direction: column; gap: 2px; align-items: stretch; }
-.atm-letters__hint { font-size: .7rem; color: var(--v2-ink-3); margin-bottom: 4px; text-align: center; }
 
 /* ---------- 涓诲尯鍩熺殑閫夋嫨鍣ㄤ吉瑁呮垚鍒嗘鎺т欢锛堝尮閰嶄腑蹇?/ 璇勬祴涓庤缃?椤靛唴鍒囨崲锛?---------- */
 .block-container [data-testid="stRadio"] > div[role="radiogroup"] {
@@ -318,3 +288,88 @@ body:has(.atm-side-hot:hover) section[data-testid="stSidebar"][aria-expanded="fa
 }/* 收起时藏起版本号，但悬停展开后要露出来 */
 body:has(section[data-testid="stSidebar"][data-collapsed="true"]:hover) .atm-side-foot,
 body:has(section[data-testid="stSidebar"][aria-expanded="false"]:hover) .atm-side-foot { display: block; }
+
+/* ---------- P9 人才库：通讯录式长列表（字母分组 + 右侧悬浮索引） ---------- */
+.cand-list { display: flex; flex-direction: column; gap: 10px; }
+.cand-list--empty {
+  padding: 30px; text-align: center; color: var(--v2-ink-3);
+  background: var(--v2-surface); border: 1px dashed var(--v2-line); border-radius: 14px;
+}
+/* 组标题：全宽浅灰底 + 巨大加粗字母，滚到组内时吸顶 */
+.letter-header {
+  position: sticky; top: 0; z-index: 2;
+  margin: 6px 0 0; padding: 5px 16px;
+  background: #F1F5F9; color: #334155;
+  font-size: 2rem; font-weight: 800; line-height: 1.25; letter-spacing: .06em;
+  border-radius: 10px; border-bottom: 1px solid var(--v2-line);
+  scroll-margin-top: 72px;
+}
+.cand-list > .letter-header:first-child { margin-top: 0; }
+/* 单人卡片：方形姓氏头像 + 姓名/岗位 + 进度条 + 蓝色匹配度 + 详情 */
+.cand-card {
+  display: flex; align-items: center; gap: 16px;
+  padding: 14px 18px;
+  background: var(--v2-surface); border: 1px solid var(--v2-line);
+  border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+  transition: box-shadow .16s ease, border-color .16s ease, transform .16s ease;
+}
+.cand-card:hover {
+  border-color: #DBEAFE; box-shadow: 0 10px 24px rgba(15, 23, 42, .08);
+  transform: translateY(-1px);
+}
+.cand-card__ava {
+  flex: 0 0 52px; width: 52px; height: 52px; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(140deg, #94A3B8 0%, #64748B 100%);
+  color: #FFFFFF; font-size: 1.35rem; font-weight: 700; letter-spacing: .02em;
+}
+.cand-card__main { flex: 1 1 auto; min-width: 0; }
+.cand-card__line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cand-card__name {
+  font-size: 1.06rem; font-weight: 700; color: var(--v2-ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cand-card__tag {
+  flex: 0 0 auto; padding: 1px 8px; border-radius: 6px;
+  background: #F1F5F9; color: var(--v2-ink-2); font-size: .72rem; font-weight: 600;
+}
+.cand-card__job {
+  margin-top: 4px; font-size: .85rem; color: var(--v2-ink-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cand-card__meter {
+  margin-top: 10px; height: 6px; border-radius: 999px; background: #EEF2F7; overflow: hidden;
+}
+.cand-card__meter i { display: block; height: 100%; border-radius: 999px; background: #2563EB; }
+.cand-card__meta { margin-top: 6px; font-size: .74rem; color: var(--v2-ink-3); }
+.cand-card__right {
+  flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  padding-left: 6px;
+}
+.cand-card__pct {
+  font-size: 1.6rem; font-weight: 800; color: #2563EB; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.cand-card__pct small { font-size: .82rem; font-weight: 700; margin-left: 1px; }
+.cand-card__pct--none { color: #94A3B8; font-size: .95rem; font-weight: 600; }
+.cand-card__cta {
+  display: inline-flex; align-items: center;
+  padding: 5px 13px; border-radius: 999px;
+  background: var(--v2-blue-weak); color: var(--v2-blue-dark) !important;
+  border: 1px solid #DBEAFE; font-size: .8rem; font-weight: 600;
+  line-height: 1.4; text-decoration: none !important;
+}
+.cand-card__cta:hover { background: #DBEAFE; border-color: #BFDBFE; }
+/* 右侧悬浮索引：真身是 40px 宽的 iframe（JS 才能跑），position: fixed 钉在右边 */
+[class*="st-key-talent-index-"] {
+  position: fixed !important; right: 10px !important; top: 30% !important;
+  width: 44px !important; height: auto !important; z-index: 999 !important;
+}
+[class*="st-key-talent-index-"] iframe {
+  width: 40px !important; border: 0 !important; background: transparent !important;
+}
+/* 详情按钮的隐蔽副本：只给索引 iframe 里的 JS 点，不占位、不抢焦点视觉 */
+.st-key-cand-actions {
+  position: absolute !important; left: -10000px !important; top: 0 !important;
+  width: 1px !important; height: 1px !important; overflow: hidden !important; opacity: 0 !important;
+}
