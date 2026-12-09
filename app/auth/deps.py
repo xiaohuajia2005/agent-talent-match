@@ -49,6 +49,14 @@ def _load_user(token: str | None) -> dict[str, Any]:
         )
     if not user["is_active"]:
         raise AppError(ErrorCode.USER_DISABLED, "账号已被停用，请联系管理员", status_code=403)
+    # P10：改密/被管理员重置后 token 版本自增，手里那枚旧 token 立刻失效
+    if int(payload.get("tv") or 0) != int(user.get("token_version") or 0):
+        raise AppError(
+            ErrorCode.UNAUTHORIZED,
+            "密码已变更，请用新密码重新登录",
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user
 
 

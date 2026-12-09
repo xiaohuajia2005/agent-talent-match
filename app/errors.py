@@ -57,6 +57,7 @@ class ErrorCode(str, Enum):
     INVITE_INVALID = "INVITE_INVALID"      # 邀请码不存在 / 已过期
     INVITE_USED = "INVITE_USED"            # 邀请码已被使用过
     USER_NOT_FOUND = "USER_NOT_FOUND"
+    PASSWORD_MISMATCH = "PASSWORD_MISMATCH"  # 修改密码时旧密码不对（400，不是 401，别把用户踢下线）
 
     # 通用
     BAD_REQUEST = "BAD_REQUEST"

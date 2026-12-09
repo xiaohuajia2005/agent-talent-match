@@ -45,6 +45,7 @@ from app.web.config import WebConfig  # noqa: E402
 from app.web.views import (  # noqa: E402
     accounts,
     jobs,
+    profile,
     resume,
     shell,
     talent,
@@ -57,6 +58,7 @@ PAGES = {
     "匹配中心": shell.match_center,
     "评测与设置": shell.eval_settings,
     "账号管理": accounts.render,
+    "个人中心": profile.render,
 }
 
 # 侧栏顺序 + 每项的 CSS 钩子（图标与悬停说明都挂在 .st-key-nav-* 上，见 streamlit_custom.css）
@@ -86,6 +88,9 @@ _ALIASES = {
     "设置": "评测与设置",
     "用户管理": "账号管理",
     "邀请码": "账号管理",
+    "个人中心": "个人中心",
+    "修改密码": "个人中心",
+    "账号设置": "个人中心",
 }
 _TAB_HINTS = {
     "智能匹配": "执行匹配",
@@ -126,6 +131,10 @@ section[data-testid="stSidebar"], .atm-side-hot { display: none !important; }
   box-shadow: 0 10px 30px rgba(15,23,42,.06); padding: 18px 22px 22px;
 }
 .st-key-gate-card .stTabs [data-testid="stTab"] { padding: 7px 6px; }
+.atm-gate__hint {
+  margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--v2-line, #E2E8F0);
+  font-size: .78rem; color: var(--v2-ink-3, #64748B); line-height: 1.6; text-align: center;
+}
 """
 
 # 侧栏账号区：登录后也要生效，所以不能塞进只在未登录时注入的 GATE_CSS
@@ -283,6 +292,12 @@ def _render_gate(config: WebConfig) -> None:
                         set_flash("注册成功，请切换到「登录」Tab 登录", "ok")
                         st.rerun()
 
+        # 没有自助找回：把兜底路径写在卡片里，免得用户到处找「忘记密码」
+        st.markdown(
+            '<div class="atm-gate__hint">忘记密码？请联系系统管理员重置（登录后也可在「个人中心」自己改）。</div>',
+            unsafe_allow_html=True,
+        )
+
 
 def _role_label(role: object) -> str:
     return {"admin": "管理员", "user": "普通用户"}.get(str(role or ""), str(role or "未登录"))
@@ -317,14 +332,23 @@ def _sidebar(api_base_default: str, page: str, can_admin: bool) -> None:
                 args=("账号管理",),
             )
 
-        # 账号区放在菜单下面：欢迎语 + 角色 + 退出，位置固定不随页面漂移
+        # 账号区放在菜单下面：欢迎语 + 角色 + 个人中心 + 退出，位置固定不随页面漂移
         user = current_user()
         st.markdown('<div class="atm-side-sep"></div>', unsafe_allow_html=True)
         st.markdown(
             f'<div class="atm-side-user">'
-            f'<span class="atm-side-user__name">欢迎，{html.escape(str(user.get("username") or "未登录"))}</span>'
+            f'<span class="atm-side-user__name">欢迎，{html.escape(str(user.get("display_name") or user.get("username") or "未登录"))}</span>'
             f'<span class="atm-side-user__role">{html.escape(_role_label(user.get("role")))}</span></div>',
             unsafe_allow_html=True,
+        )
+        # P10：个人中心（改密码 / 改显示名），放在账号区第一项
+        st.button(
+            "个人中心",
+            key="nav-profile",
+            type="primary" if page == "个人中心" else "secondary",
+            width="stretch",
+            on_click=_goto,
+            args=("个人中心",),
         )
         if st.button("退出登录", key="nav-logout", width="stretch"):
             sign_out()

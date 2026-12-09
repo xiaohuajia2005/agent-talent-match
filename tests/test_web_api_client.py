@@ -173,3 +173,58 @@ def test_ollama_status_detects_model_and_probe_dims() -> None:
     assert status["installed"] is True
     assert probe["dims"] == [1024]
     assert json.dumps(probe, ensure_ascii=False)
+
+
+# ---------- P10 账号生命周期：三个 PATCH 的路径与体积 ----------
+def test_change_password_patches_auth_password() -> None:
+    session = FakeSession([FakeResponse(200, {"must_relogin": True})])
+
+    _api(session).change_password("old-pass", "new-pass-123")
+
+    call = session.calls[0]
+    assert call["method"] == "PATCH"
+    assert call["url"].endswith("/auth/password")
+    assert call["kwargs"]["json"] == {"old_password": "old-pass", "new_password": "new-pass-123"}
+
+
+def test_wrong_old_password_surfaces_as_400_not_401() -> None:
+    """旧密码错必须是 400：401 会触发前端的「登录过期」把用户踢回登录页。"""
+    payload = {"error": {"code": "PASSWORD_MISMATCH", "message": "旧密码不正确", "details": {}}}
+    session = FakeSession([FakeResponse(400, payload)])
+
+    with pytest.raises(ApiError) as exc:
+        _api(session).change_password("typo", "new-pass-123")
+
+    assert exc.value.status_code == 400
+    assert exc.value.code == "PASSWORD_MISMATCH"
+
+
+def test_reset_password_omits_body_when_no_password_given() -> None:
+    session = FakeSession(
+        [FakeResponse(200, {"password": "Xk3pQ7zt", "user": {"id": 2, "username": "bob"}})]
+    )
+    body = _api(session).reset_user_password(2)
+
+    call = session.calls[0]
+    assert call["url"].endswith("/users/2/reset_password")
+    assert call["kwargs"]["json"] == {}
+    assert len(body["password"]) == 8
+
+
+def test_reset_password_sends_explicit_password() -> None:
+    session = FakeSession([FakeResponse(200, {"password": "handover9988"})])
+
+    _api(session).reset_user_password(7, "handover9988")
+
+    assert session.calls[0]["kwargs"]["json"] == {"new_password": "handover9988"}
+
+
+def test_update_profile_patches_display_name() -> None:
+    session = FakeSession([FakeResponse(200, {"user": {"id": 3, "display_name": "王五"}})])
+
+    _api(session).update_profile(3, "王五")
+
+    call = session.calls[0]
+    assert call["method"] == "PATCH"
+    assert call["url"].endswith("/users/3/profile")
+    assert call["kwargs"]["json"] == {"display_name": "王五"}

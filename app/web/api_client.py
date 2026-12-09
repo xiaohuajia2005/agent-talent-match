@@ -171,6 +171,28 @@ class MatchApi:
             "PATCH", f"/users/{user_id}/status", json={"is_active": is_active}
         )
 
+    # ---------- P10 生命周期：改密 / 重置 / 改名 ----------
+    def change_password(self, old_password: str, new_password: str) -> dict[str, Any]:
+        """改自己的密码；成功后服务端把 token 版本 +1，这枚 token 已经废了。"""
+        return self._request(
+            "PATCH",
+            "/auth/password",
+            json={"old_password": old_password, "new_password": new_password},
+        )
+
+    def reset_user_password(self, user_id: int, new_password: str | None = None) -> dict[str, Any]:
+        """管理员重置口令：不传新密码就由后端生成 8 位临时口令，明文在响应里。"""
+        body: dict[str, Any] = {}
+        if new_password:
+            body["new_password"] = new_password
+        return self._request("PATCH", f"/users/{user_id}/reset_password", json=body)
+
+    def update_profile(self, user_id: int, display_name: str) -> dict[str, Any]:
+        """改显示名（本人或管理员），`username` 不受影响。"""
+        return self._request(
+            "PATCH", f"/users/{user_id}/profile", json={"display_name": display_name}
+        )
+
     # ---------- 传输层 ----------
     def _url(self, path: str) -> str:
         return f"{self.base_url}{path}"

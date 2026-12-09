@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role          TEXT NOT NULL DEFAULT 'user',
     is_active     INTEGER NOT NULL DEFAULT 1,
+    display_name  TEXT,
+    token_version INTEGER NOT NULL DEFAULT 0,
     created_at    TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS invitation_codes (
@@ -73,16 +75,22 @@ def _row_to_user(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
         "username": row["username"],
+        "display_name": row["display_name"] or row["username"],
         "password_hash": row["password_hash"],
         "role": row["role"],
         "is_active": bool(row["is_active"]),
+        "token_version": int(row["token_version"] or 0),
         "created_at": row["created_at"],
     }
 
 
 def public_user(user: dict[str, Any]) -> dict[str, Any]:
-    """对外视图：绝不带 password_hash。"""
-    return {key: value for key, value in user.items() if key != "password_hash"}
+    """对外视图：绝不带 password_hash，也不暴露 token_version（内部版本号）。"""
+    return {
+        key: value
+        for key, value in user.items()
+        if key not in {"password_hash", "token_version"}
+    }
 
 
 class AuthStore:
@@ -94,8 +102,25 @@ class AuthStore:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.executescript(SCHEMA_SQL)
+            self._migrate_locked()
             self._conn.commit()
         logger.info("账号库就绪：%s", self.path)
+
+    def _migrate_locked(self) -> None:
+        """老库补列（P10）：`display_name` 与 `token_version`。
+
+        sqlite 的 ADD COLUMN 是幂等的「先看有没有」，`CREATE TABLE IF NOT EXISTS`
+        对已存在的表不会补列，所以必须显式做一次。
+        """
+        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(users)")}
+        if "display_name" not in columns:
+            self._conn.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
+            logger.info("账号库迁移：已补 users.display_name")
+        if "token_version" not in columns:
+            self._conn.execute(
+                "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
+            )
+            logger.info("账号库迁移：已补 users.token_version")
 
     @classmethod
     def from_settings(cls, settings: Settings | None = None) -> "AuthStore":
@@ -186,6 +211,80 @@ class AuthStore:
         user = self.get_by_id(user_id)
         assert user is not None
         return public_user(user)
+
+    # ---------- 生命周期：改名 / 改密 / 重置（P10） ----------
+    def set_display_name(self, user_id: int, display_name: str) -> dict[str, Any]:
+        """只改显示名，`username` 是登录凭据、绝不跟着变。"""
+        name = (display_name or "").strip()
+        if not name:
+            raise AppError(ErrorCode.BAD_REQUEST, "显示名称不能为空", status_code=422)
+        if len(name) > 32:
+            raise AppError(ErrorCode.BAD_REQUEST, "显示名称最多 32 个字符", status_code=422)
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE users SET display_name = ? WHERE id = ?", (name, user_id)
+            )
+            self._conn.commit()
+            if cursor.rowcount == 0:
+                raise AppError(
+                    ErrorCode.USER_NOT_FOUND,
+                    f"用户不存在：{user_id}",
+                    status_code=404,
+                    details={"user_id": user_id},
+                )
+        user = self.get_by_id(user_id)
+        assert user is not None
+        return public_user(user)
+
+    def change_password(
+        self, user_id: int, old_password: str, new_password: str
+    ) -> dict[str, Any]:
+        """用户自助改密：先验旧口令，再换 hash 并把 token 版本 +1（旧 token 立即作废）。"""
+        user = self.get_by_id(user_id)
+        if user is None:
+            raise AppError(
+                ErrorCode.USER_NOT_FOUND, f"用户不存在：{user_id}", status_code=404,
+                details={"user_id": user_id},
+            )
+        if not verify_password(old_password or "", user["password_hash"]):
+            raise AppError(
+                ErrorCode.PASSWORD_MISMATCH,
+                "旧密码不正确",
+                status_code=400,
+                details={"user_id": user_id},
+            )
+        self._write_password(user_id, new_password)
+        updated = self.get_by_id(user_id)
+        assert updated is not None
+        return public_user(updated)
+
+    def reset_password(self, user_id: int, new_password: str | None = None) -> dict[str, Any]:
+        """管理员重置：不传新口令就生成 8 位临时口令，明文随返回值一起带走。"""
+        from app.auth.security import generate_temp_password
+
+        user = self.get_by_id(user_id)
+        if user is None:
+            raise AppError(
+                ErrorCode.USER_NOT_FOUND, f"用户不存在：{user_id}", status_code=404,
+                details={"user_id": user_id},
+            )
+        plain = (new_password or "").strip() or generate_temp_password()
+        if len(plain) < 6:
+            raise AppError(ErrorCode.BAD_REQUEST, "新密码至少 6 位", status_code=422)
+        self._write_password(user_id, plain)
+        updated = self.get_by_id(user_id)
+        assert updated is not None
+        return {"user": public_user(updated), "password": plain}
+
+    def _write_password(self, user_id: int, password: str) -> None:
+        password_hash = hash_password(password)
+        with self._lock:
+            self._conn.execute(
+                "UPDATE users SET password_hash = ?, token_version = token_version + 1"
+                " WHERE id = ?",
+                (password_hash, user_id),
+            )
+            self._conn.commit()
 
     def ensure_admin(self, username: str, password: str) -> dict[str, Any]:
         """启动时调用：管理员不存在就建；已存在则只补齐 role，绝不覆盖已改过的密码。"""

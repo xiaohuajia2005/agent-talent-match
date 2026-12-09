@@ -39,13 +39,16 @@ def create_access_token(
     *,
     settings: Settings | None = None,
     expires_minutes: int | None = None,
+    token_version: int = 0,
 ) -> str:
+    """签发 JWT；`tv` 是「账号凭据版本」，改密/重置后自增，旧 token 立即失效（P10）。"""
     s = settings or get_settings()
     minutes = expires_minutes if expires_minutes is not None else s.jwt_expire_minutes
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
         "sub": username,
         "role": role,
+        "tv": int(token_version),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=minutes)).timestamp()),
     }
@@ -70,3 +73,12 @@ def generate_invitation_code(length: int = 16) -> str:
     """邀请码：大写字母 + 数字，排除易混的 0/O/1/I。"""
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+# 临时口令用的字符集：同样排除 0/O/1/I/l，管理员要在电话里念给员工，别让人猜错
+TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
+
+
+def generate_temp_password(length: int = 8) -> str:
+    """管理员重置密码时用：8 位随机临时口令（明文只回给管理员一次）。"""
+    return "".join(secrets.choice(TEMP_PASSWORD_ALPHABET) for _ in range(length))

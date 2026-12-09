@@ -276,6 +276,19 @@ curl -s http://127.0.0.1:8080/talent -H "Authorization: Bearer <token>"   # → 
 
 实测：1440 / 1180 / 900 三档宽度下按钮均为完整「查看 JD 详情」且落在卡片内（`ctaInside=true`），标签容器 `scrollWidth == clientWidth`（无溢出），900px 时操作区自动换行；点按钮进 JD 详情页后无登录门。见 `docs/frontend-style.md` 第 0.5 节。
 
+## 账号安全与生命周期（P10）
+
+在 P7 的 JWT + 邀请码注册之上补齐「改密 / 重置 / 改名」闭环，不做自助邮件找回（管理员重置兜底）。
+
+- **自助改密**：`PATCH /auth/password`（需登录）校验旧口令 → 换 bcrypt hash → `token_version + 1`；旧口令错返回 **400 `PASSWORD_MISMATCH`**（401 会被前端当成登录过期，把人莫名踢走）。前端「个人中心」提交成功后立刻 `sign_out()`，登录卡片上提示「密码修改成功，请重新登录」。
+- **旧 token 服务端即失效**：JWT 带 `tv` 声明，`get_current_user` 拿它和 `users.token_version` 比对，不一致就 401 —— 不靠前端记性，其它设备上的旧 token 一起作废。
+- **管理员重置**：`PATCH /users/{id}/reset_password`（仅 admin），不传新口令就生成 **8 位临时口令**（排除 `0O1Il`，便于电话念），明文只在响应里返回，前端用 `st.code()` 展示；不能重置自己（自己改走「个人中心」）。
+- **改显示名**：`PATCH /users/{id}/profile`（本人或 admin），`display_name` 1–32 字，`username` 不可改。
+- **前端**：侧栏「欢迎，xxx」下方新增「个人中心」（改密码 + 改显示名）；账号管理页每行（除自己）多一个「重置密码」按钮和行内「修改显示名」折叠块；登录卡片底部固定一行「忘记密码？请联系系统管理员重置」。
+- **老库无损升级**：`users` 新增的 `display_name` / `token_version` 由 `AuthStore._migrate_locked()` 用 `ALTER TABLE ADD COLUMN` 补齐，不需要迁移脚本。
+
+真机验收（Edge + Playwright，admin 账号，跑完已把口令与显示名改回 `***REMOVED***` / `admin`）：旧密码填错 → 页面提示「旧密码不正确」且不掉线；两次新密码不一致 → 拦截；改显示名 → 侧栏「欢迎，系统管理员」即时变化；改密成功 → 回登录页并显示「密码修改成功，请重新登录」，旧口令登录 401；账号管理页 11 个「重置密码」按钮（12 个账号减自己），点一次拿到 8 位临时口令。单测见 `tests/test_auth_lifecycle.py`（11 条）。细节见 `docs/auth.md` 第 7 节。
+
 ## Known Limitations
 
 - **P2-06 判定准确率缺黄金集**：Requirement Verdict Accuracy 目前无法计算，报告里显式写"数据未接入"。人工标注 ≥100 条判定黄金集落地后，该指标会自动从"未接入"变成真值——因为读的是产物文件，不是写死的字符串。

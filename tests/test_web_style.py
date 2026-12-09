@@ -100,7 +100,7 @@ def test_sidebar_nav_has_icons_and_hover_tips() -> None:
     否则 `::before` 会落成一个实心方块、`::after` 会弹出空白气泡。
     """
     css = (PROJECT_ROOT / "assets" / "css" / "streamlit_custom.css").read_text(encoding="utf-8")
-    keys = ("jobs", "talent", "resume", "match", "settings", "accounts", "logout")
+    keys = ("jobs", "talent", "resume", "match", "settings", "accounts", "profile", "logout")
     for key in keys:
         assert f'.st-key-nav-{key} button::before' in css, f"缺少 {key} 图标规则"
         assert f'.st-key-nav-{key} button:hover::after' in css, f"缺少 {key} 悬停说明"

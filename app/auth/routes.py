@@ -1,8 +1,11 @@
-"""鉴权与账号管理接口（P7）。
+"""鉴权与账号管理接口（P7 起，P10 补齐生命周期）。
 
 - `POST /auth/login`     公开：用户名 + 口令 → JWT
 - `POST /auth/register`  公开但必须带有效邀请码（一次性）
 - `GET  /auth/me`        登录后自检：前端拿它验证 token 还有效
+- `PATCH /auth/password` 需登录：用户自己改密码（旧口令校验；成功后旧 token 全部作废）
+- `PATCH /users/{id}/profile` 需登录（本人或 admin）：改显示名，不能改 username
+- `PATCH /users/{id}/reset_password` 仅 admin：重置口令，不传就给 8 位临时口令
 - `POST /invitations`    仅 admin：生成邀请码
 - `GET  /invitations`    仅 admin：列出邀请码（便于排查「码给谁了」）
 - `GET  /users`          仅 admin：用户列表（不含口令 hash）
@@ -50,8 +53,14 @@ def login(payload: LoginRequest) -> LoginResponse:
     from app.config import get_settings
 
     settings = get_settings()
-    user = _store().authenticate(payload.username, payload.password)
-    token = create_access_token(user["username"], user["role"], settings=settings)
+    store = _store()
+    user = store.authenticate(payload.username, payload.password)
+    token = create_access_token(
+        user["username"],
+        user["role"],
+        settings=settings,
+        token_version=int(user.get("token_version") or 0),
+    )
     return LoginResponse(
         access_token=token,
         expires_in=settings.jwt_expire_minutes * 60,
@@ -78,6 +87,78 @@ def register(payload: RegisterRequest) -> dict[str, Any]:
 def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     """前端启动时用它验证 token 是否还有效（失效则回登录页）。"""
     return {"user": public_user(user)}
+
+
+# ---------- 生命周期：本人改密 / 改显示名（P10） ----------
+class PasswordChangeRequest(BaseModel):
+    old_password: str = Field(..., min_length=1, max_length=256)
+    new_password: str = Field(..., min_length=6, max_length=128, description="至少 6 位")
+
+
+@router.patch("/password")
+def change_password(
+    payload: PasswordChangeRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """改自己的密码：旧口令错给 400（不是 401，否则前端会误当成登录过期把人踢走）。
+
+    成功后 `token_version` 自增，手里这枚 token 立刻失效 —— 前端据此清会话回登录页。
+    """
+    if payload.old_password == payload.new_password:
+        raise AppError(ErrorCode.BAD_REQUEST, "新密码不能与旧密码相同", status_code=422)
+    _store().change_password(user["id"], payload.old_password, payload.new_password)
+    return {
+        "message": "密码已修改，请用新密码重新登录",
+        "must_relogin": True,
+        "user": {"username": user["username"]},
+    }
+
+
+class ProfileRequest(BaseModel):
+    display_name: str = Field(..., min_length=1, max_length=32)
+
+
+@admin_router.patch("/users/{user_id}/profile")
+def update_profile(
+    payload: ProfileRequest,
+    user_id: int = Path(..., ge=1),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """改显示名：本人可改自己，管理员可改任何人；`username` 不可通过这里修改。"""
+    if user_id != user["id"] and user.get("role") != "admin":
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "只能修改自己的显示名称",
+            status_code=403,
+            details={"user_id": user_id},
+        )
+    return {"user": _store().set_display_name(user_id, payload.display_name)}
+
+
+class PasswordResetRequest(BaseModel):
+    new_password: str | None = Field(None, min_length=6, max_length=128)
+
+
+@admin_router.patch("/users/{user_id}/reset_password")
+def reset_user_password(
+    payload: PasswordResetRequest | None = None,
+    user_id: int = Path(..., ge=1),
+    admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """管理员重置口令：不传 `new_password` 就生成 8 位临时口令，明文只在本次响应里返回。"""
+    if user_id == admin["id"]:
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "请用「修改密码」改自己的口令，别在这里重置自己",
+            status_code=403,
+            details={"user_id": user_id},
+        )
+    result = _store().reset_password(user_id, (payload.new_password if payload else None))
+    return {
+        "user": result["user"],
+        "password": result["password"],
+        "message": "口令已重置，请把临时密码线下告知该用户，并要求其登录后自行修改",
+    }
 
 
 # ---------- 管理员：邀请码 ----------
