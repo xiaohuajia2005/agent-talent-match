@@ -76,8 +76,29 @@ git clone --mirror git@github.com:xiaohuajia2005/agent-talent-match.git "$env:TE
 
 ## 副作用与残留（说清楚，不粉饰）
 
-- **GitHub 上旧 commit SHA 可能还能被直接访问**：force push 只是让分支不再指向它们，缓存/CDN 与
-  别人本地的 clone 里仍有旧对象。真要彻底消失，得删库重建或联系 GitHub Support 清理缓存。
+**实测（2026-12-09，force push 之后立刻查的）：**
+
+| 旧 SHA | GitHub API 是否还能取到 | 说明 |
+| --- | --- | --- |
+| `3de6430` | **能**，且其 `app/config.py` 里仍读得到那串口令 | GitHub 不因为分支不指向就立刻 gc 悬空对象 |
+| `2b8323b` | 404 | 这个提交从没推上去过（只存在于本地与备份里） |
+| `41b3e03` | 能 | 同上，悬空对象仍可按 SHA 直接访问 |
+
+结论：**`git filter-repo` + force push 只让分支不再指向旧提交，不能保证 GitHub 上的悬空对象立刻消失。**
+要彻底清掉，三条路——① 联系 GitHub Support 清理缓存视图；② 删库重建（最彻底，代价是 issue/star 归零）；
+③ 承认这串口令已经泄了，**把它在所有还活着的实例上换掉**，让旧值失效。
+
+第三条是唯一"立刻生效"的一条，所以真正的收尾动作是改口令，不是改文档：
+
+```powershell
+# 登录后调 PATCH /auth/password（旧口令校验通过才会换，换完 token_version+1，所有旧 token 同时失效）
+$body = @{ old_password = "<旧>"; new_password = "<新的随机长串>" } | ConvertTo-Json
+Invoke-RestMethod -Method Patch -Uri "http://127.0.0.1:8080/auth/password" `
+  -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body $body
+```
+
+其余残留：
+
 - **别人手上的 clone 全部对不上**：协作者必须重新 clone，否则下次 push 会把旧历史又推回来。
 - **PR / issue 里的旧 commit 链接会失效**。
 - **本机 `.env` 仍是旧口令**：它是未跟踪文件，清理历史不影响它；本地演示沿用旧口令，但**任何对外
