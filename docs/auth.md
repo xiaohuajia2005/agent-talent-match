@@ -20,7 +20,7 @@ invitation_codes(id, code UNIQUE, is_used, expires_at, created_by, created_at, u
 - 建表用 `CREATE TABLE IF NOT EXISTS`；`display_name` / `token_version` 由 `_migrate_locked()`
   在老库上 `ALTER TABLE ADD COLUMN` 补齐，不需要单独迁移脚本。
 
-默认管理员 `admin / ***REMOVED***` 在**应用启动时**兜底创建（`app/main.py` 的 lifespan）：
+默认管理员账号 `admin` 在**应用启动时**兜底创建（`app/main.py` 的 lifespan），口令取 `AUTH_ADMIN_PASSWORD`（未配置时回落到 `app/config.py` 的开发默认值，本文件不写明文口令）：
 已存在同名用户则只补齐 `role=admin`，绝不覆盖已经改过的密码。
 
 ## 2. 接口
@@ -50,7 +50,7 @@ invitation_codes(id, code UNIQUE, is_used, expires_at, created_by, created_at, u
 # 登录拿 token
 curl -s -X POST http://127.0.0.1:8080/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"***REMOVED***"}'
+  -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}"
 
 # 无 token → 401
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/talent
@@ -164,8 +164,8 @@ Streamlit 侧（`app/web/`）就三件事：**入口守门、请求带票、401 
   失效（`tv` 版本不匹配），但**主动退出登录**仍只清本地——退出不会把别的设备踢下线。
 - **临时口令是一次性的弱口令**：8 位、人肉传递，只能算「把门打开」；正确姿势是管理员口头给出后
   要求员工登录即改。系统目前不强制首次登录改密（没有 `must_change_password` 标记）。
-- **默认管理员口令是公开的 `***REMOVED***`**：只在首次启动兜底用；对外部署前必须改
-  `AUTH_ADMIN_PASSWORD`（或登录后换号）。启动日志在没配 `JWT_SECRET` 时会告警。
+- **默认管理员口令是开发默认值**：只在首次启动兜底用，且写在 `app/config.py` 里、仓库内任何文档都不再复述明文；
+  对外部署前必须显式设置 `AUTH_ADMIN_PASSWORD`（或登录后在「个人中心」改掉）。启动日志在没配 `JWT_SECRET` 时会告警。
 - **注册后不自动登录**：按需求只提示切 Tab，多一步点击，换来「新账号确实能用」的确认。
 - **前端守卫只管界面，权限仍在后端**：隐藏菜单只是不碍眼，越权请求照样 403；
   手改 URL 也只能进到「权限不足」面板。

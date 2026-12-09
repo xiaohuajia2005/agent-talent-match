@@ -11,7 +11,7 @@
 - **有状态 Agent 与 HITL**：LangGraph 编排 `interrupt_before(human_review)` 人工审批闸门，SQLite checkpoint + `thread_id` 跨请求恢复。
 - **可解释人才匹配**：每条判定绑定 `chunk_id` + 原文 `quote` + 起止偏移，程序回查原文不通过即不计分。
 - **评测可审计**：报告带 `provenance` 溯源，live 模式前置检查失败即快速失败，离线黄金集基线可复算。
-- **自带门禁**：JSON Schema 契约校验 + 280 passed / 4 skipped 单测 + 四个 GitHub Actions 门禁（契约 / 语法 / 单测 / 离线评测）。
+- **自带门禁**：JSON Schema 契约校验 + 408 passed / 4 skipped 单测 + 四个 GitHub Actions 门禁（契约 / 语法 / 单测 / 离线评测）。
 
 ## naive 单向量匹配的两个硬伤
 
@@ -40,20 +40,29 @@ flowchart TD
 
 ## 界面速览
 
-真实跑起来的样子（数据为脱敏样例；截图取自 `docs/demo/` 的演示链路，原图见 `docs/screenshots/`）。
+下面 9 张是 P10 之后真实跑起来的界面（本地 Streamlit + 本机 API + 本机 Qdrant，数据为样例库里的脱敏样例）。原图在 `docs/screenshots/`，每张 9–48 KB。
+
+**截图里不含任何口令**：登录页密码框留空，个人中心的三个密码框留空，账号管理页只截到「重置密码」按钮、不点、不展示生成的临时口令。
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/01-jobs.webp" alt="岗位管理列表"><br><sub><b>岗位管理（首页）</b>：岗位卡片，岗位名 + 薪资 + 年限/学历 + 浅蓝技能标签；点「查看 JD 详情」进独立二级页</sub></td>
+    <td width="50%"><img src="docs/screenshots/00-login.webp" alt="登录页"><br><sub><b>登录页</b>：账号 / 邀请码注册双 Tab；没登录时侧栏整块隐藏、业务页一行不执行；卡片底部固定一句「忘记密码？请联系系统管理员重置」</sub></td>
+    <td width="50%"><img src="docs/screenshots/01-jobs.webp" alt="岗位管理列表"><br><sub><b>岗位管理（首页）</b>：整卡一段 HTML 的 flex 布局，岗位名 + 薪资 + 年限/学历 + 浅蓝技能标签；右侧「查看 JD 详情」在任何宽度下都是完整按钮</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/screenshots/02-job-detail.webp" alt="岗位 JD 二级页"><br><sub><b>岗位 JD（二级页）</b>：顶部「← 返回岗位列表」，左侧 JD 原文、右侧岗位信息与「用这个 JD 开始匹配」</sub></td>
+    <td width="50%"><img src="docs/screenshots/03-talent.webp" alt="人才库通讯录"><br><sub><b>人才库（通讯录）</b>：姓氏首字母分组 + 全宽浅灰大字母标题，右边缘悬浮字母索引（L / W / Z），点字母平滑滚动；卡片含方形渐变头像、投递岗位、匹配度进度条与大字 LLM 评分</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/03-talent.webp" alt="人才库通讯录"><br><sub><b>人才库</b>：通讯录式浏览——左侧 A-Z 索引，卡片含首字母头像、投递岗位、匹配度进度条与大字 LLM 评分</sub></td>
-    <td width="50%"><img src="docs/screenshots/04-talent-detail.webp" alt="人才详情"><br><sub><b>人才详情</b>：LLM 逐条判定与证据、人工备注、简历原件在线预览（PDF 存业务库）</sub></td>
-  </tr>
-  <tr>
+    <td width="50%"><img src="docs/screenshots/04-talent-detail.webp" alt="人才详情"><br><sub><b>人才详情</b>：LLM 逐条判定与原文证据（chunk + 偏移，可回查）、人工备注、简历原件在线预览（PDF 存业务库/对象存储）</sub></td>
     <td width="50%"><img src="docs/screenshots/05-match.webp" alt="匹配中心"><br><sub><b>匹配中心</b>：执行匹配 / 候选结果 / 报告审批三段收在一个入口，顶部横向切换</sub></td>
-    <td width="50%"><img src="docs/screenshots/06-settings.webp" alt="评测与设置"><br><sub><b>评测与设置（末页）</b>：离线评测指标、链路状态、向量集合与技术栈统一收在这里</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/06-settings.webp" alt="评测与设置"><br><sub><b>评测与设置（末页）</b>：离线评测指标、链路状态、向量集合与技术栈统一收在这里；没产物的指标显式标「数据未接入」</sub></td>
+    <td width="50%"><img src="docs/screenshots/08-profile.webp" alt="个人中心"><br><sub><b>个人中心</b>：左边账号信息与显示名，右边改密码（旧口令校验 → 即时失效旧 token → 回登录页）；不支持自助邮件找回，忘记密码找管理员</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/09-accounts.webp" alt="账号管理"><br><sub><b>账号管理（管理员）</b>：KPI + 每行角色/状态/创建时间；除自己外每行有「重置密码」（点一次生成 8 位临时口令，需当面/电话告知）与「修改显示名」折叠块，另有停用/启用</sub></td>
   </tr>
 </table>
 
@@ -188,7 +197,7 @@ app/talent/     人才库档案 / 简历原件 BLOB / 人工备注 + 列表装�
 app/web/        Streamlit 演示前端（岗位管理 / 人才库 / 简历入库 / 匹配中心 / 评测与设置）
 docs/           契约、ADR、api.md、architecture.md、evidence-rules.md、weights.md、observability.md
 scripts/        validate_contracts.py、run_evaluation.py、live_metrics.py、backfill_talent.py、capture_screenshots.py、gen_assets.py
-tests/          297 passed / 4 skipped（4 个为真实外部依赖集成测试）
+tests/          408 passed / 4 skipped（4 个为真实外部依赖集成测试）
 ```
 
 ### 界面信息结构（P5-V2 蓝灰版）
@@ -227,14 +236,15 @@ tests/          297 passed / 4 skipped（4 个为真实外部依赖集成测试�
 
 业务接口（`/resumes`、`/jobs`、`/talent`、`/match`）从 P7 起全部要 Bearer token；`/healthz` 与 `/auth/*` 公开。
 
-- 首次启动自动创建 `admin / ***REMOVED***`（已存在则不覆盖密码），启动日志会在没配 `JWT_SECRET` 时告警；
+- 首次启动自动创建管理员账号 `admin`；口令取环境变量 `AUTH_ADMIN_PASSWORD`，没配时用 `app/config.py` 里的**开发默认值**（已存在则不覆盖密码）。公开部署前请显式设置 `AUTH_ADMIN_PASSWORD` 与 `JWT_SECRET`，并在「个人中心」改掉默认口令；
 - 新账号只能凭**一次性邀请码**注册：管理员 `POST /invitations` 拿码 → `POST /auth/register` 用码，码立刻作废；
 - 管理员可用 `GET /users` 看账号、`PATCH /users/{id}/status` 停用；停用后旧 token 立刻 403（角色与状态以库里为准）；
 - 演示前端有登录卡片，「评测与设置 → 账号与邀请码」里能发码、停用账号。
 
 ```bash
+# 口令来自你给 AUTH_ADMIN_PASSWORD 设的值（没配则是开发默认值），别把口令写进脚本或提交进仓库
 curl -s -X POST http://127.0.0.1:8080/auth/login -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"***REMOVED***"}'        # 取 access_token
+  -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}"    # 取 access_token
 curl -s http://127.0.0.1:8080/talent                      # 无 token → 401
 curl -s http://127.0.0.1:8080/talent -H "Authorization: Bearer <token>"   # → 200
 ```
@@ -287,19 +297,19 @@ curl -s http://127.0.0.1:8080/talent -H "Authorization: Bearer <token>"   # → 
 - **前端**：侧栏「欢迎，xxx」下方新增「个人中心」（改密码 + 改显示名）；账号管理页每行（除自己）多一个「重置密码」按钮和行内「修改显示名」折叠块；登录卡片底部固定一行「忘记密码？请联系系统管理员重置」。
 - **老库无损升级**：`users` 新增的 `display_name` / `token_version` 由 `AuthStore._migrate_locked()` 用 `ALTER TABLE ADD COLUMN` 补齐，不需要迁移脚本。
 
-真机验收（Edge + Playwright，admin 账号，跑完已把口令与显示名改回 `***REMOVED***` / `admin`）：旧密码填错 → 页面提示「旧密码不正确」且不掉线；两次新密码不一致 → 拦截；改显示名 → 侧栏「欢迎，系统管理员」即时变化；改密成功 → 回登录页并显示「密码修改成功，请重新登录」，旧口令登录 401；账号管理页 11 个「重置密码」按钮（12 个账号减自己），点一次拿到 8 位临时口令。单测见 `tests/test_auth_lifecycle.py`（11 条）。细节见 `docs/auth.md` 第 7 节。
+真机验收（Edge + Playwright，admin 账号，跑完已把口令与显示名改回初始值）：旧密码填错 → 页面提示「旧密码不正确」且不掉线；两次新密码不一致 → 拦截；改显示名 → 侧栏「欢迎，系统管理员」即时变化；改密成功 → 回登录页并显示「密码修改成功，请重新登录」，旧口令登录 401；账号管理页 11 个「重置密码」按钮（12 个账号减自己），点一次拿到 8 位临时口令（明文只在响应与 `st.code()` 里出现，重启后即无从查）。单测见 `tests/test_auth_lifecycle.py`（11 条）。细节见 `docs/auth.md` 第 7 节。
 
 ## Known Limitations
 
 - **P2-06 判定准确率缺黄金集**：Requirement Verdict Accuracy 目前无法计算，报告里显式写"数据未接入"。人工标注 ≥100 条判定黄金集落地后，该指标会自动从"未接入"变成真值——因为读的是产物文件，不是写死的字符串。
 - **P5-10 时延未采集**：端到端 p50/p95 没有埋点，同样显示"数据未接入"；补上逐次耗时写入 `live_metrics_*.json` 后自动生效。
-- **4 个 skipped 是真实依赖用例**：2 个需 `RUN_QDRANT_INTEGRATION=1`（硬过滤下推、chunks 落库），2 个需 `RUN_LANGGRAPH_INTEGRATION=1`（sqlite checkpoint 落盘与恢复）；CI 只跑 mock，所以口径是 297 passed / 4 skipped。
+- **4 个 skipped 是真实依赖用例**：2 个需 `RUN_QDRANT_INTEGRATION=1`（硬过滤下推、chunks 落库），2 个需 `RUN_LANGGRAPH_INTEGRATION=1`（sqlite checkpoint 落盘与恢复）；CI 只跑 mock，所以口径是 408 passed / 4 skipped。
 - **Reject 只在前端留痕**：后端审批契约只有 `approve` / `re_evaluate`，没有 reject 分支。
 - **CPU embedding 慢**：bge-m3 跑 CPU，首次加载约 10s，单份简历入库 10–20s。
 
 ## 简历描述
 
-> 基于 FastAPI + Qdrant + LangGraph 的简历-JD 匹配系统：候选人 5 路 / 岗位 4 路命名向量分粒度召回，RRF 融合且硬过滤下推到向量库 Filter 层；LangGraph 有状态精判逐条产出 verdict，每条结论强制引用原文 chunk 与字符偏移；`evidence_verifier` 做 range→length→exact-match 三重复核，`verified=False` 的结论降级、不计分并打风险标记；Docker Compose 编排 Qdrant，集成测试与证据核验用例共 297 passed / 4 skipped，契约校验 0 ERROR / 0 WARN。
+> 基于 FastAPI + Qdrant + LangGraph 的简历-JD 匹配系统：候选人 5 路 / 岗位 4 路命名向量分粒度召回，RRF 融合且硬过滤下推到向量库 Filter 层；LangGraph 有状态精判逐条产出 verdict，每条结论强制引用原文 chunk 与字符偏移；`evidence_verifier` 做 range→length→exact-match 三重复核，`verified=False` 的结论降级、不计分并打风险标记；Docker Compose 编排 Qdrant，集成测试与证据核验用例共 408 passed / 4 skipped，契约校验 0 ERROR / 0 WARN。
 ## 文档索引
 
 `docs/architecture.md`（分层与数据流）· `docs/api.md`（端点与错误码）· `docs/evidence-rules.md`（证据规则）· `docs/weights.md`（权重与打分）· `docs/observability.md`（追踪与日志）· `docs/storage.md`（简历原件上云）· `docs/frontend-performance.md`（前端缓存与阶段反馈）· `docs/auth.md`（JWT、登录页与账号管理）· `docs/adr/`（设计取舍）· `docs/release-checklist.md`（发布验收）· `docs/demo.md`（演示脚本）
