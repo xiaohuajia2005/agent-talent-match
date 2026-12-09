@@ -25,7 +25,7 @@ Streamlit 主题同步为 `primaryColor=#2563EB`、`backgroundColor=#F8FAFC`、`
 | 组件 | 实现 | 规则 |
 | --- | --- | --- |
 | 侧栏 | 5 个 `st.button`（key `nav-jobs/talent/resume/match/settings`） | 深蓝灰底；图标是 `::before` 的 SVG mask；悬停说明是 `::after` 气泡；选中态 `type="primary"` 蓝底加粗；底部固定「后端在线 vX」 |
-| 岗位卡片 | `[class*="st-key-jobcard"]` + `.atm-jobcard` | 岗位名大字 + 薪资蓝字 + 浅灰元信息 + 浅蓝标签；hover 边框变蓝、阴影加深 |
+| 岗位卡片 | `.job-card`（纯 HTML，`components.job_card_html`） | 左右 Flex：`__main` `flex:1 1 420px`、`__side` `flex:0 0 auto; margin-left:auto`；20px 内边距、白底、1px `#E2E8F0`、12px 圆角，hover 边框变蓝；标签 `flex-wrap: wrap; gap: 8px` |
 | 岗位详情 | `active_job_id` 路由 | 顶部「← 返回岗位列表」清状态；右侧「用这个 JD 开始匹配」 |
 | 人才库 | `st.tabs` 按岗位 + 一整段 HTML（`talent.directory_html`）+ 右侧 `position: fixed` 索引 iframe | 按姓氏首字母分组；每组 `.letter-header` 全宽浅灰大字母（吸顶）；不用 `st.columns` 拼卡片行 |
 | 人物卡片 | `.cand-card`（纯 HTML，`talent.candidate_card_html`） | 方形蓝灰渐变头像 + 姓名/岗位 + 进度条 + 右侧 `#2563EB` 大字匹配度 + 圆角胶囊「详情」 |
@@ -47,6 +47,18 @@ Streamlit 主题同步为 `primaryColor=#2563EB`、`backgroundColor=#F8FAFC`、`
 3. **隐藏按钮不能用 `display: none`**，否则 JS 的 `click()` 无效；用 `position: absolute; left: -10000px; width/height: 1px; opacity: 0` 移出视口。
 
 渲染结构：`directory_html()` 拼「字母标题 + 该组全部卡片」一次 `st.markdown`；字母锚点 id 带 tab 前缀（`letter-tab0-L`）避免多 tab 重复 id。索引只渲染当前筛选结果里存在的字母，每个 tab 各有一份索引 iframe，未激活面板被隐藏，视觉上只有一份。改这套渲染前先看 `tests/test_web_style.py` 里的结构断言。
+
+### 0.5 岗位卡片（P9.1）
+
+老问题：`st.columns([7, 1.1])` 给按钮只留 13.6% 宽度，「查看 JD 详情」被裁成「查」；技能标签直接拼在 markdown 里，没有容器也没有 flex-wrap，像纯文本散着；卡片底色靠 `[class*="st-key-jobcard"]` 给容器上样式，实际渲染时与页面底色糊在一起。
+
+现在整张卡是 `components.job_card_html()` 产出的纯 HTML，一次 `st.markdown` 渲染（不再有列、也没有 `stHorizontalBlock`）：
+
+- **容器**：`width:100%; box-sizing:border-box; padding:20px`，白底、`1px solid #E2E8F0`、12px 圆角、`0 1px 2px` 轻阴影，hover 边框变 `#2563EB` 并抬起 1px。
+- **左右分栏**：`__main` 用 `flex: 1 1 420px; min-width: 0`，`__side` 用 `flex: 0 0 auto; margin-left: auto`。卡片 `flex-wrap: wrap`——信息区挤不到 420px 时，操作区整体换到下一行靠右，**按钮任何宽度下都完整显示**（1440 / 1180 / 900 三档实测 `ctaInside=true`、文案完整）。
+- **标签**：`__tags` 是 `display:flex; flex-wrap:wrap; gap:8px; margin-top:12px`；单标签 `#EFF6FF` 底、`#2563EB` 字、`padding:2px 8px`、`border-radius:12px`、12px 字号、无边框。
+- **按钮**：实心蓝底 `#2563EB`、`border-radius:6px`、`padding:7px 14px`、`white-space:nowrap`。
+- **点击怎么走**：仍然是 `<a class="job-card__cta" data-click-key="job-open-{i}">`，配 `components.click_proxy_html()` 的代理脚本（跑在 `components.html` 的 iframe 里，容器 `.st-key-job-proxy` 移出视口），代点隐藏的 `st.button(key=f"job-open-{i}")` 写 `session_state["active_job_id"]`——绕开 `onclick` 被剥和整页跳转丢 token 两个坑。
 
 ---
 

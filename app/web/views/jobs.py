@@ -5,12 +5,21 @@ from __future__ import annotations
 import re
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from app.web.api_client import ApiError, MatchApi
 from app.web.cache import job as cached_job
 from app.web.cache import jobs as cached_jobs
 from app.web.cache import reports as cached_reports
-from app.web.components import chips, esc, job_card, kpis, page_head, panel_html
+from app.web.components import (
+    chips,
+    click_proxy_html,
+    esc,
+    job_card_html,
+    kpis,
+    page_head,
+    panel_html,
+)
 from app.web.config import WebConfig
 
 DEGREE_TEXT = {
@@ -55,6 +64,53 @@ def _report_count(api: MatchApi, job_id: str) -> int | None:
     return len(listing.get("reports") or [])
 
 
+def _card(job: dict, report_count: int | None, index: int) -> str:
+    """单个岗位卡片：左信息区 flex:1、右操作区 flex-shrink:0，标签自动换行。"""
+    job_id = job.get("job_id") or ""
+    skills = job.get("skills") or []
+    meta = " · ".join(
+        part
+        for part in (
+            job.get("city") or "城市未填",
+            _years_text(job.get("years_experience")),
+            _degree_text(job.get("education") or ""),
+            f"{report_count or 0} 份报告",
+        )
+        if part
+    )
+    return job_card_html(
+        job.get("title") or "未命名岗位",
+        _salary_text(job.get("text") or ""),
+        meta,
+        skills[:8] or ["未抽取到技能标签"],
+        "开放中",
+        job_id=job_id,
+        cta_key=f"job-open-{index}",
+    )
+
+
+def _actions(jobs: list[dict]) -> None:
+    """看不见的 Streamlit 按钮：卡片里的「查看 JD 详情」由 click 代理点到它们。"""
+    with st.container(key="job-actions"):
+        for index, job in enumerate(jobs):
+            job_id = job.get("job_id") or ""
+            if not job_id:
+                continue
+            if st.button("查看 JD 详情", key=f"job-open-{index}"):
+                st.session_state["active_job_id"] = job_id
+                st.rerun()
+
+
+def _bind_click_proxy() -> None:
+    """把 `.job-card__cta[data-click-key]` 的点击代理到上面的隐藏按钮。
+
+    `st.markdown` 会剥掉 `onclick`、也不执行脚本，所以这段代理脚本只能放进同源 iframe；
+    iframe 用容器 key 藏到视口外，不占版面。
+    """
+    with st.container(key="job-proxy"):
+        components.html(click_proxy_html("a.job-card__cta", token="jobs"), height=0)
+
+
 def _render_list(api: MatchApi) -> None:
     try:
         payload = cached_jobs(api.base_url, api.timeout, token=api.token)
@@ -77,33 +133,12 @@ def _render_list(api: MatchApi) -> None:
         st.info("岗位库为空：去「匹配中心 → 执行匹配」录入一份 JD 并入库。")
         return
 
-    for index, job in enumerate(jobs):
-        job_id = job.get("job_id") or ""
-        skills = job.get("skills") or []
-        meta = " · ".join(
-            part
-            for part in (
-                job.get("city") or "城市未填",
-                _years_text(job.get("years_experience")),
-                _degree_text(job.get("education") or ""),
-                f"{(report_counts.get(job_id) or 0)} 份报告",
-            )
-            if part
-        )
-        with st.container(key=f"jobcard{index}"):
-            left, right = st.columns([7, 1.1])
-            with left:
-                job_card(
-                    job.get("title") or "未命名岗位",
-                    _salary_text(job.get("text") or ""),
-                    meta,
-                    skills[:6] or ["未抽取到技能标签"],
-                    state="开放中",
-                )
-            with right:
-                if st.button("查看 JD 详情", key=f"job-go-{index}", width="stretch"):
-                    st.session_state["active_job_id"] = job_id
-                    st.rerun()
+    cards = "".join(
+        _card(job, report_counts.get(job.get("job_id")), index) for index, job in enumerate(jobs)
+    )
+    st.markdown(f'<div class="job-list">{cards}</div>', unsafe_allow_html=True)
+    _actions(jobs)
+    _bind_click_proxy()
 
 
 def _jd_block(text: str) -> str:

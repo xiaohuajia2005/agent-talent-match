@@ -264,6 +264,18 @@ curl -s http://127.0.0.1:8080/talent -H "Authorization: Bearer <token>"   # → 
 
 实现细节与三条 Streamlit 约束见 `docs/frontend-style.md` 第 0.4 节。
 
+## 岗位卡片 UI 修复（P9.1）
+
+岗位管理页原先用 `st.columns([7, 1.1])` 摆卡片和按钮，右列只占 13.6% 宽，「查看 JD 详情」被裁成「查」；技能标签没有容器也不换行，卡片底色和页面底色糊在一起。
+
+- **整卡一段 HTML**：`components.job_card_html()` 输出 `.job-card`，`st.markdown` 一次性渲染，页面里已无 `stHorizontalBlock`。
+- **左右 Flex 不重叠**：信息区 `flex: 1 1 420px; min-width: 0`，操作区 `flex: 0 0 auto; margin-left: auto`；卡片 `flex-wrap: wrap`，窄到放不下时操作区整体换行靠右，按钮不会被挤压。
+- **标签成 Tag**：`flex-wrap: wrap; gap: 8px` 的容器 + `#EFF6FF` 底 / `#2563EB` 字的 12px 圆角胶囊，超宽自动换行、不溢出。
+- **卡片有块感**：白底、`1px solid #E2E8F0`、12px 圆角、20px 内边距、轻阴影，hover 边框变蓝 + 抬起 1px。
+- **点击链路**：卡片按钮是 `data-click-key` 占位链接，由 `click_proxy_html()`（iframe 里的捕获阶段代理）代点隐藏的 `st.button`，仍然不整页跳转、不掉登录态。
+
+实测：1440 / 1180 / 900 三档宽度下按钮均为完整「查看 JD 详情」且落在卡片内（`ctaInside=true`），标签容器 `scrollWidth == clientWidth`（无溢出），900px 时操作区自动换行；点按钮进 JD 详情页后无登录门。见 `docs/frontend-style.md` 第 0.5 节。
+
 ## Known Limitations
 
 - **P2-06 判定准确率缺黄金集**：Requirement Verdict Accuracy 目前无法计算，报告里显式写"数据未接入"。人工标注 ≥100 条判定黄金集落地后，该指标会自动从"未接入"变成真值——因为读的是产物文件，不是写死的字符串。

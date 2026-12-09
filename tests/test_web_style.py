@@ -49,7 +49,8 @@ def test_custom_css_flattens_streamlit_chrome() -> None:
     assert "#F8FAFC" in css and "#2563EB" in css and "#0F172A" in css
     for selector in (
         '[data-testid="stExpander"] details',
-        '[class*="st-key-jobcard"]',
+        ".job-card",
+        ".job-card__cta",
         '[class*="st-key-talent-index-"]',
         ".atm-nav__item--on",
         ".letter-header",
@@ -108,11 +109,35 @@ def test_sidebar_nav_has_icons_and_hover_tips() -> None:
     assert 'button[kind="primary"]' in css and "#2563EB" in css
 
 
-def test_job_card_shows_salary_and_skill_tags() -> None:
-    markup = components.job_card_html("高级后端工程师", "15-25K", "杭州 · 3 年+ · 本科", ["Python", "Qdrant"])
-    assert "atm-jobcard__title" in markup and "高级后端工程师" in markup
-    assert "atm-jobcard__salary" in markup and "15-25K" in markup
-    assert markup.count('class="atm-tag"') == 2
+def test_job_card_is_flex_block_with_wrapping_tags() -> None:
+    """岗位卡片：左右 Flex 分区、标签有独立容器、CTA 带 data-click-key（不靠 onclick）。"""
+    markup = components.job_card_html(
+        "高级后端工程师（AI 应用方向）",
+        "15-25K",
+        "杭州 · 3 年+ · 本科 · 2 份报告",
+        ["FastAPI", "Python", "Qdrant", "向量数据库"],
+        "开放中",
+        job_id="job-1",
+        cta_key="job-open-0",
+    )
+    assert markup.startswith('<div class="job-card" data-job="job-1">')
+    assert '<div class="job-card__main">' in markup and '<div class="job-card__side">' in markup
+    assert '<div class="job-card__tags">' in markup
+    assert markup.count('class="job-card__tag"') == 4
+    assert '<span class="job-card__salary">15-25K</span>' in markup
+    assert 'class="job-card__state">开放中' in markup
+    assert 'data-click-key="job-open-0"' in markup and "查看 JD 详情" in markup
+    assert "atm-jobcard" not in markup
+
+
+def test_click_proxy_targets_hidden_streamlit_button() -> None:
+    """代理脚本按 data-click-key 找 .st-key-{key} button，并阻止默认跳转。"""
+    script = components.click_proxy_html("a.job-card__cta", token="jobs")
+    assert "window.parent.document" in script
+    assert 'closest(\'a.job-card__cta\')' in script
+    assert '".st-key-" + key + " button"' in script
+    assert "preventDefault" in script
+    assert "__atmProxy_jobs" in script
 
 
 def _cand(cid: str, name: str, initial: str, match_pct=None, llm_score=None, job="高级后端工程师") -> dict:

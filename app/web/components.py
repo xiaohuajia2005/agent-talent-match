@@ -414,17 +414,67 @@ def panel_html(title: str, body: str) -> str:
 # ---------- 界面层 v3：岗位卡片 / 通讯录卡片 ----------
 
 
-def job_card_html(title: str, salary: str, meta: str, tags: Iterable[str] = (), state: str = "开放中") -> str:
-    """岗位卡片：岗位名大字 + 薪资蓝字 + 浅灰元信息 + 浅蓝技能标签。"""
-    tag_html = "".join(f'<span class="atm-tag">{esc(tag)}</span>' for tag in tags)
-    state_html = f'<span class="atm-tag atm-tag--ghost">{esc(state)}</span>'
-    salary_html = f'<span class="atm-jobcard__salary">{esc(salary)}</span>' if salary else ""
+def click_proxy_html(selector: str, token: str) -> str:
+    """把纯 HTML 里的 `<a data-click-key="xxx">` 转成对隐藏 Streamlit 按钮的点击。
+
+    Streamlit 的 `st.markdown` 会把 `onclick` 剥掉、脚本也不执行，整页跳转会丢登录态；
+    所以卡片里的按钮只能先去点页面里一个看不见的 `st.button`。这段脚本放在
+    `components.html` 的 iframe 里跑（同源，能拿到 `window.parent.document`），
+    用捕获阶段代理一次，`data-click-key` 对应 `.st-key-{key} button`。
+    """
+    return f"""<script>
+(function () {{
+  var doc = window.parent.document;
+  var flag = "__atmProxy_{token}";
+  if (doc[flag]) return;
+  doc[flag] = true;
+  doc.addEventListener("click", function (event) {{
+    var link = event.target && event.target.closest ? event.target.closest('{selector}') : null;
+    if (!link) return;
+    var key = link.getAttribute("data-click-key") || "";
+    if (!key) return;
+    var btn = doc.querySelector(".st-key-" + key + " button");
+    if (!btn) return;
+    event.preventDefault();
+    btn.click();
+  }}, true);
+}})();
+</script>"""
+
+
+def job_card_html(
+    title: str,
+    salary: str,
+    meta: str,
+    tags: Iterable[str] = (),
+    state: str = "开放中",
+    *,
+    job_id: str = "",
+    cta: str = "查看 JD 详情",
+    cta_key: str = "",
+) -> str:
+    """岗位卡片（P9.1）：左右 Flex 分栏，左信息右操作，标签自动换行。
+
+    纯 HTML 渲染，右侧按钮是 `data-click-key` 占位链接，点击由 `click_proxy_html`
+    代理到隐藏的 Streamlit 按钮，所以按钮文字永远不会挤破或被截断。
+    """
+    tag_html = "".join(f'<span class="job-card__tag">{esc(tag)}</span>' for tag in tags)
+    salary_html = f'<span class="job-card__salary">{esc(salary)}</span>' if salary else ""
+    state_html = f'<span class="job-card__state">{esc(state)}</span>' if state else ""
+    if cta_key:
+        cta_html = (
+            f'<a class="job-card__cta" href="#{esc(job_id)}" data-click-key="{esc(cta_key)}">{esc(cta)}</a>'
+        )
+    else:  # pragma: no cover - 无 job_id 时只出静态卡片
+        cta_html = ""
     return (
-        '<div class="atm-jobcard">'
-        f'<div class="atm-jobcard__head"><span class="atm-jobcard__title">{esc(title)}</span>'
-        f"{salary_html}{state_html}</div>"
-        f'<div class="atm-jobcard__meta">{esc(meta)}</div>'
-        f'<div class="atm-jobcard__tags">{tag_html}</div>'
+        f'<div class="job-card" data-job="{esc(job_id)}">'
+        '<div class="job-card__main">'
+        f'<div class="job-card__head"><span class="job-card__title">{esc(title)}</span>{salary_html}</div>'
+        f'<div class="job-card__meta">{esc(meta)}</div>'
+        f'<div class="job-card__tags">{tag_html}</div>'
+        "</div>"
+        f'<div class="job-card__side">{state_html}{cta_html}</div>'
         "</div>"
     )
 
@@ -540,7 +590,21 @@ def quality(items: Iterable[dict[str, Any]]) -> None:
     st.markdown(quality_html(items), unsafe_allow_html=True)
 
 
-def job_card(title: str, salary: str, meta: str, tags: Iterable[str] = (), state: str = "开放中") -> None:
+def job_card(
+    title: str,
+    salary: str,
+    meta: str,
+    tags: Iterable[str] = (),
+    state: str = "开放中",
+    *,
+    job_id: str = "",
+    cta: str = "查看 JD 详情",
+    cta_key: str = "",
+) -> None:
     import streamlit as st
 
-    st.markdown(job_card_html(title, salary, meta, tags, state), unsafe_allow_html=True)
+    st.markdown(
+        job_card_html(title, salary, meta, tags, state, job_id=job_id, cta=cta, cta_key=cta_key),
+        unsafe_allow_html=True,
+    )
+

@@ -40,24 +40,61 @@ footer, [data-testid="stStatusWidget"] { display: none !important; }
 [data-testid="stExpander"] summary { font-weight: 600; }
 [data-testid="stExpander"] summary:hover { color: var(--v2-blue); }
 
-/* 鍗＄墖鍒楄〃閲岀殑涓€琛岋細鏁翠綋 hover 鍙樿摑杈?+ 闃村奖鍔犳繁 */
-[class*="st-key-jobcard"], [class*="st-key-candcard"] {
+/* 岗位卡片（P9.1）：整段 HTML Flex 卡片，右侧按钮不再挤压截断 */
+.job-list { display: flex; flex-direction: column; gap: 12px; }
+.job-card {
+  width: 100%; box-sizing: border-box;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px;
+  padding: 20px;
   background: var(--v2-surface);
   border: 1px solid var(--v2-line);
-  border-radius: var(--v2-r);
-  box-shadow: var(--v2-shadow);
-  padding: 14px 18px !important;
-  margin-bottom: 10px;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
   transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
 }
-[class*="st-key-jobcard"]:hover, [class*="st-key-candcard"]:hover {
+.job-card:hover {
   border-color: var(--v2-blue);
   box-shadow: var(--v2-shadow-hover);
   transform: translateY(-1px);
 }
-/* 鍗＄墖鍐呭垪闂磋窛鏀剁揣锛岄伩鍏嶆寜閽鍒板緢杩?*/
-[class*="st-key-jobcard"] [data-testid="stHorizontalBlock"],
-[class*="st-key-candcard"] [data-testid="stHorizontalBlock"] { align-items: center; gap: 8px; }
+/* 左信息区抢剩余宽度；最小 420px 装不下就把右操作区整体换到下一行，不挤压按钮 */
+.job-card__main { flex: 1 1 420px; min-width: 0; }
+.job-card__head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.job-card__title {
+  font-size: 1.08rem; font-weight: 700; color: var(--v2-ink); letter-spacing: .01em;
+  word-break: break-word;
+}
+.job-card__salary { font-size: .95rem; font-weight: 700; color: var(--v2-blue); white-space: nowrap; }
+.job-card__meta { margin-top: 6px; font-size: .82rem; color: var(--v2-ink-3); }
+.job-card__tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.job-card__tag {
+  display: inline-block; padding: 2px 8px; border: none; border-radius: 12px;
+  background: #EFF6FF; color: #2563EB;
+  font-size: 12px; font-weight: 600; line-height: 1.6; white-space: nowrap;
+}
+.job-card__side {
+  flex: 0 0 auto; margin-left: auto;
+  display: flex; flex-direction: column;
+  align-items: flex-end; justify-content: center; gap: 10px;
+}
+.job-card__state {
+  display: inline-block; padding: 2px 8px; border-radius: 12px;
+  background: #ECFDF5; color: #047857; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.job-card__cta {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 7px 14px; border-radius: 6px;
+  background: var(--v2-blue); color: #FFFFFF !important;
+  font-size: .82rem; font-weight: 600; line-height: 1.4;
+  white-space: nowrap; text-decoration: none !important;
+  transition: background .16s ease, box-shadow .16s ease;
+}
+.job-card__cta:hover { background: var(--v2-blue-dark); box-shadow: 0 4px 12px rgba(37, 99, 235, .28); }
+/* 隐藏的代理按钮与代理脚本容器：移出视口但不 display:none（否则 JS click 无效） */
+.st-key-job-actions, .st-key-job-proxy {
+  position: absolute !important; left: -10000px !important; top: 0 !important;
+  width: 1px !important; height: 1px !important; overflow: hidden !important; opacity: 0 !important;
+}
 
 /* ---------- 渚ф爮锛氭繁钃濈伆 + 鍥炬爣鑿滃崟 ---------- */
 section[data-testid="stSidebar"] {
