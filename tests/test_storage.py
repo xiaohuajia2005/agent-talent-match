@@ -77,6 +77,9 @@ def test_safe_filename_strips_path_and_non_ascii() -> None:
     assert safe_filename("../../简历 2026.pdf") == "2026.pdf"
     assert safe_filename("") == "resume.pdf"
     assert safe_filename("a b+c@d.pdf") == "a-b-c-d.pdf"
+    # 纯中文名压平后主名为空，但扩展名必须留住（否则阅读器按后缀判断会失效）
+    assert safe_filename("李娜 简历.pdf") == "resume.pdf"
+    assert safe_filename("张伟-简历.PDF").endswith(".PDF")
 
 
 def test_object_key_is_dated_prefixed_and_content_addressed() -> None:

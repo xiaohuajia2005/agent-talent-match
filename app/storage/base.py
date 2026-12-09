@@ -54,10 +54,21 @@ class StoredObject:
 
 
 def safe_filename(filename: str, default: str = "resume.pdf") -> str:
-    """对象键里只留 ASCII 安全字符：中文名、空格、路径分隔符都压平。"""
+    """对象键里只留 ASCII 安全字符：中文名、空格、路径分隔符都压平。
+
+    扩展名单独保住：中文文件名（"李娜 简历.pdf"）压平后主名会变空，
+    此时回落成 `resume.pdf` 而不是丢成 `pdf`，否则部分 PDF 阅读器按后缀判断会摆烂。
+    """
     raw = (filename or "").strip().replace("\\", "/").split("/")[-1]
-    name = _SAFE_CHARS.sub("-", raw).strip("-.")
-    return name or default
+    stem, dot, ext = raw.rpartition(".")
+    if not dot:  # 没有扩展名
+        stem, ext = raw, ""
+    clean_stem = _SAFE_CHARS.sub("-", stem).strip("-._")
+    clean_ext = _SAFE_CHARS.sub("", ext).strip(".")
+    if not clean_stem and not clean_ext:
+        return default
+    clean_stem = clean_stem or "resume"
+    return f"{clean_stem}.{clean_ext}" if clean_ext else clean_stem
 
 
 def build_object_key(filename: str, prefix: str = "resumes", *, content: bytes = b"") -> str:

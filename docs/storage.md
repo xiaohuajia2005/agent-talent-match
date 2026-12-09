@@ -1,4 +1,4 @@
-# 简历原件上云（对象存储 / S3 兼容）
+# 简历原件上云（对象存储：阿里云 OSS / Cloudflare R2 / S3）
 
 一句话：**PDF 原件不再躺在本地 sqlite 的 BLOB 里，而是进对象存储；数据库只留 object_key，浏览器拿 302 直接去云端取。**
 
@@ -30,25 +30,34 @@
 `.env`（或部署平台的 secrets）里加五项，缺任意一项即视为未配置：
 
 ```dotenv
-S3_ENDPOINT_URL=https://<accountid>.r2.cloudflarestorage.com
+# 二选一，下面两段任选其一整段替换
+# 阿里云 OSS
+S3_ENDPOINT_URL=https://oss-cn-hangzhou.aliyuncs.com
 S3_ACCESS_KEY=...
 S3_SECRET_KEY=...
-S3_BUCKET_NAME=atm-resumes
-S3_PUBLIC_DOMAIN=https://files.example.com
+S3_BUCKET_NAME=talent-match-resumes
+S3_PUBLIC_DOMAIN=
+
+# Cloudflare R2（示范公开域）
+# S3_ENDPOINT_URL=https://<accountid>.r2.cloudflarestorage.com
+# S3_PUBLIC_DOMAIN=https://files.example.com
 ```
 
 可选（有默认值，一般不用动）：
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `S3_REGION` | `auto` | R2 固定 `auto`；AWS 填真实 region；MinIO 填 `us-east-1` |
+| `STORAGE_BACKEND` | `auto` | `auto` 按 endpoint 判断（含 `aliyuncs.com` → OSS 原生签名，其余走 boto3）；也可写死 `s3` / `oss` |
+| `S3_REGION` | `auto` | R2 固定 `auto`；AWS 填真实 region；MinIO 填 `us-east-1`；OSS 忽略 |
 | `S3_KEY_PREFIX` | `resumes` | 对象键前缀，同一桶里还能放别的业务 |
 | `S3_PRESIGN_EXPIRES` | `900` | 签名有效期（秒），默认 15 分钟 |
 | `S3_TIMEOUT_SECONDS` | `10` | 上传/签名超时；超时 = 上传失败 = 降级落本地 |
 
 改了 `.env` 要重启后端（`get_storage()` 是进程内单例）。
 
-## 3. Cloudflare R2 一步一步
+## 3. 云厂商配置
+
+### 3.1 Cloudflare R2
 
 1. R2 控制台 → **Create bucket**，名字填 `atm-resumes`，location 选 Automatic。
 2. 桶 **Settings → Public access**：
@@ -81,6 +90,52 @@ S3_PUBLIC_DOMAIN=https://files.example.com
 ```powershell
 .\.venv\Scripts\python.exe scripts\check_s3.py --set-cors --origin http://localhost:8502 --origin https://你的前端域名
 ```
+
+### 3.2 阿里云 OSS
+
+**先说坑**：OSS 支持 S3 风格的部分接口，但**预签名不认 `X-Amz-Signature`**。boto3 签出来的下载地址在 OSS 上会 403 `SignatureDoesNotMatch`，签名 URL 也就无从谈起。所以本项目对 `*.aliyuncs.com` 的 endpoint 自动切到 OSS 原生 V1 签名（`?OSSAccessKeyId=&Expires=&Signature=`），由 `app/storage/oss.py` 实现，只用标准库 + `requests`，不需要装 `oss2`。
+
+1. OSS 控制台 → **Bucket 列表 → 创建 Bucket**：
+   - 名称 `talent-match-resumes`（全局唯一，被占用就加后缀，同步改 `.env`）
+   - 地域选离你近的（如华东1 杭州），**记下地域**，endpoint 形如 `oss-cn-hangzhou.aliyuncs.com`
+   - 读写权限：**私有**（推荐，走签名 URL）；如果想长期直链就选公共读
+2. 右上角头像 → **AccessKey 管理** → 建议**创建 RAM 用户**的 AccessKey，只授 `AliyunOSSFullAccess` 或自定义只读写这一个桶的策略；拿到 AccessKey ID / Secret。
+3. `.env` 填：
+
+```dotenv
+S3_ENDPOINT_URL=https://oss-cn-hangzhou.aliyuncs.com   # 只到地域域名，不带桶名、不带协议路径
+S3_ACCESS_KEY=<AccessKey ID>
+S3_SECRET_KEY=<AccessKey Secret>
+S3_BUCKET_NAME=talent-match-resumes
+S3_PUBLIC_DOMAIN=
+STORAGE_BACKEND=auto        # 含 aliyuncs.com 会自动识别为 oss；也可写死 oss
+```
+
+4. 配 CORS（私有桶也必须有，否则 iframe 里加载被拦）。OSS 控制台 → 桶 → **数据安全 → 跨域设置**：
+   - 来源：`http://localhost:8502`、`http://127.0.0.1:8502`、你的前端域名（一行一个，**不要**带路径）
+   - 允许 Methods：`GET`、`HEAD`
+   - 允许 Headers：`*`
+   - 暴露 Headers：`ETag`、`Content-Length`、`Content-Range`
+   - 缓存时间：`3600`
+
+   或者让脚本下发（XML 规则，和上面等价）：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_s3.py --set-cors --origin http://localhost:8502
+```
+
+5. 成本心里有数：标准存储约 0.12 元/GB/月，公网下行约 0.5 元/GB。3 份简历共 150 KB，下载 1000 次也就 150 MB，几分钱；新用户一般还有 40GB / 3 个月的免费额度。
+
+OSS 侧注意两件事：**endpoint 别带桶名**（走 virtual-hosted，`<bucket>.<region>.aliyuncs.com`）；**私有桶必须配 CORS + 签名**，公开域留空是正常配置，不是漏填。
+
+### 3.3 该配哪个
+
+| 场景 | 推荐 | 理由 |
+| --- | --- | --- |
+| 已有阿里云账号、不想绑外卡 | **OSS 私有桶 + 签名 URL** | 支付宝/微信就能开通，RAM AK 权限可限到单桶 |
+| 海外访问多、要 0 出口流量费 | R2 + 自定义域 | R2 不收下行流量费，但开卡要外卡 |
+| 自己电脑/内网 | MinIO | `STORAGE_BACKEND=s3`，endpoint 指向 MinIO |
+
 
 ## 4. 体检
 
@@ -151,7 +206,10 @@ curl.exe -s -L -o from-cloud.pdf -w "%{http_code} %{size_download}`n" http://127
 | 浏览器 iframe 空白，Network 里请求 `blocked by CORS` | 桶没配 CORS，或 `AllowedOrigins` 没含前端地址 | 按 §3 第 5 步补 CORS，注意 `http` 与 `https`、端口都要精确 |
 | 302 后 404 | `S3_PUBLIC_DOMAIN` 配了但桶没开公开访问 | 开 Public access，或干脆不填 `S3_PUBLIC_DOMAIN` 走签名 URL |
 | 日志 `上传对象失败 ...` 但接口 200 | 预期降级：上云失败落本地 BLOB | 查网络/密钥；这条简历的 `storage_backend` 是 `local`，重跑迁移脚本即可补上 |
-| R2 控制台看不到对象 | 上传其实走了降级（`storage_backend='local'`） | `check_s3.py` 先验通道，再看后端日志里的 warning |
+| 控制台看不到对象 | 上传其实走了降级（`storage_backend='local'`） | `check_s3.py` 先验通道，再看后端日志里的 warning |
+| OSS：`SignatureDoesNotMatch` | 时钟偏差超 15 分钟 / Secret 错 / endpoint 带桶名 / 用 boto3 直连 OSS 预签名 | 校准系统时间；`S3_ENDPOINT_URL` 只到 `oss-cn-*.aliyuncs.com`；确认 `STORAGE_BACKEND=auto` 且被识别成 `oss` |
+| OSS：`AccessDenied` 但 AK 看着没错 | RAM 用户没有该桶权限，或桶名写错地域 | 给 RAM 用户 `AliyunOSSFullAccess` 或按桶授权的自定义策略；桶名与 endpoint 的地域必须一致 |
+| OSS：图片/PDF 在 iframe 里空白 | 私有桶没配 CORS，或 CORS 来源少了端口 | OSS 控制台 → 数据安全 → 跨域设置，来源精确到 `http://localhost:8502`（含协议与端口） |
 
 ## 8. 与改造前的行为差异
 
@@ -165,9 +223,12 @@ curl.exe -s -L -o from-cloud.pdf -w "%{http_code} %{size_download}`n" http://127
 
 ## 9. 代码位置
 
-- `app/storage/base.py`：`StorageClient` 抽象、`StorageError`、`StoredObject`、`build_object_key`
-- `app/storage/s3.py`：`S3StorageClient`、`build_storage`（四项缺一返回 `None`）、`get_storage`（单例）
-- `app/config.py`：`s3_*` 配置与 `s3_enabled`
+- `app/storage/base.py`：`StorageClient` 抽象、`StorageError`、`StoredObject`、`build_object_key`、`safe_filename`
+- `app/storage/s3.py`：`S3StorageClient`（boto3，R2 / AWS / MinIO）
+- `app/storage/oss.py`：`OssStorageClient`（阿里云 OSS 原生 V1 签名，含建桶/CORS/列表）
+- `app/storage/factory.py`：`build_storage`（四项缺一返回 `None`）、`resolve_provider`（auto/s3/oss）、`get_storage` 单例
+- `app/config.py`：`s3_*` 配置、`storage_backend` 与 `s3_enabled`
 - `app/talent/store.py`：`_MIGRATIONS` 四列、`save_resume_ref` / `get_resume` / `local_resume_rows` / `update_resume_storage`
 - `app/api/routes.py`：`_persist_resume`（云端优先 → 失败降级）、`GET /talent/{cid}/resume` 的 302 分支
-- `tests/test_storage.py`：moto 离线单测（18 条，不连真实云端）
+- `tests/test_storage.py`：moto 离线单测（S3 路径，18 条）
+- `tests/test_storage_oss.py`：OSS 签名与请求装配单测（17 条，不打网络）

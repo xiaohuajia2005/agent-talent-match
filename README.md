@@ -209,7 +209,7 @@ tests/          297 passed / 4 skipped（4 个为真实外部依赖集成测试�
 .\.venv\Scripts\python.exe scripts\migrate_files_to_r2.py                    # 真迁移（幂等）
 ```
 
-R2 建桶、API Token、CORS 策略、presign 语义与排错表见 `docs/storage.md`。
+阿里云 OSS（原生签名）与 Cloudflare R2 / AWS S3 / MinIO（boto3）都走同一套 `S3_*` 配置，`STORAGE_BACKEND=auto` 会按 endpoint 自动选后端。建桶、密钥、CORS 策略、签名语义与排错表见 `docs/storage.md`。
 
 ## Known Limitations
 

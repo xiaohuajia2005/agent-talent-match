@@ -139,6 +139,8 @@ class Settings(BaseSettings):
     s3_key_prefix: str = "resumes"
     s3_presign_expires: int = Field(default=900, ge=60, le=604800)
     s3_timeout_seconds: float = 10.0
+    # 后端选择：auto 按 endpoint 猜（含 aliyuncs.com → OSS，否则标准 S3）；也可强制 s3 / oss
+    storage_backend: str = "auto"
 
     # ---------- 便利属性 ----------
     @property

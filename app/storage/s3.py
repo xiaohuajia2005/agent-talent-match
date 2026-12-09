@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import logging
-from functools import lru_cache
 from typing import Any
 
-from app.config import Settings, get_settings
 from app.storage.base import StorageClient, StorageError, StoredObject, build_object_key
 
 logger = logging.getLogger(__name__)
@@ -130,30 +128,3 @@ class S3StorageClient(StorageClient):
             self._boto().delete_object(Bucket=self.bucket, Key=object_key)
         except Exception as exc:  # noqa: BLE001
             raise StorageError(f"删除对象失败：{exc}") from exc
-
-
-def build_storage(settings: Settings | None = None) -> StorageClient | None:
-    """四项必填缺失就返回 None —— 调用方据此降级到本地 BLOB，而不是报错。"""
-    s = settings or get_settings()
-    if not s.s3_enabled:
-        return None
-    return S3StorageClient(
-        endpoint_url=s.s3_endpoint_url,
-        access_key=s.s3_access_key,
-        secret_key=s.s3_secret_key,
-        bucket=s.s3_bucket_name,
-        region=s.s3_region,
-        public_domain=s.s3_public_domain,
-        key_prefix=s.s3_key_prefix,
-        presign_expires=s.s3_presign_expires,
-        timeout_seconds=s.s3_timeout_seconds,
-    )
-
-
-@lru_cache(maxsize=1)
-def get_storage() -> StorageClient | None:
-    """进程内单例；测试改环境变量后需 `get_storage.cache_clear()`。"""
-    storage = build_storage()
-    if storage is None:
-        logger.info("未配置 S3_*，简历原件走本地 BLOB（降级模式）")
-    return storage
