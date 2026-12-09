@@ -48,6 +48,16 @@ class ErrorCode(str, Enum):
     # 只用于「对象确实在云端，但当前签不出地址」这一种情况；上传失败一律降级，不报错
     STORAGE_UNAVAILABLE = "STORAGE_UNAVAILABLE"
 
+    # 鉴权与账号（P7）
+    UNAUTHORIZED = "UNAUTHORIZED"          # 401：没带 token / token 无效过期
+    FORBIDDEN = "FORBIDDEN"                # 403：已登录但角色不够（或账号被停用后访问）
+    INVALID_CREDENTIALS = "INVALID_CREDENTIALS"  # 登录用户名或口令错
+    USER_DISABLED = "USER_DISABLED"        # 账号被管理员停用
+    USERNAME_TAKEN = "USERNAME_TAKEN"      # 注册时用户名已存在
+    INVITE_INVALID = "INVITE_INVALID"      # 邀请码不存在 / 已过期
+    INVITE_USED = "INVITE_USED"            # 邀请码已被使用过
+    USER_NOT_FOUND = "USER_NOT_FOUND"
+
     # 通用
     BAD_REQUEST = "BAD_REQUEST"
     VALIDATION_ERROR = "VALIDATION_ERROR"
@@ -63,12 +73,14 @@ class AppError(Exception):
         message: str,
         status_code: int = 400,
         details: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
         self.details = details or {}
+        self.headers = headers or {}
 
     def to_dict(self) -> dict[str, Any]:
         return {

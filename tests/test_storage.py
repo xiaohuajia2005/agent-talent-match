@@ -151,7 +151,7 @@ def test_s3_enabled_flag() -> None:
 
 # ---------------------------------------------------------------- 2. 接口
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
+def client(tmp_path, monkeypatch, admin_headers):
     """临时 sqlite + 假 pipeline：只测「原件去哪」，不跑 PDF 解析与 Qdrant。"""
     db = tmp_path / "app.sqlite"
     store = TalentStore(db)
@@ -163,7 +163,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(routes, "get_pipeline", lambda: FakePipeline())
     monkeypatch.setattr(routes, "get_talent_store", lambda: store)
     monkeypatch.setattr(routes, "get_catalog", lambda: (_ for _ in ()).throw(RuntimeError("无 Qdrant")))
-    with TestClient(fastapi_app) as c:
+    with TestClient(fastapi_app, headers=admin_headers) as c:
         yield c, store
 
 

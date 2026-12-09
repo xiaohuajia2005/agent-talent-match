@@ -223,6 +223,24 @@ tests/          297 passed / 4 skipped（4 个为真实外部依赖集成测试�
 
 细节与验证方法见 `docs/frontend-performance.md`。
 
+## 鉴权与账号（P7）
+
+业务接口（`/resumes`、`/jobs`、`/talent`、`/match`）从 P7 起全部要 Bearer token；`/healthz` 与 `/auth/*` 公开。
+
+- 首次启动自动创建 `admin / ***REMOVED***`（已存在则不覆盖密码），启动日志会在没配 `JWT_SECRET` 时告警；
+- 新账号只能凭**一次性邀请码**注册：管理员 `POST /invitations` 拿码 → `POST /auth/register` 用码，码立刻作废；
+- 管理员可用 `GET /users` 看账号、`PATCH /users/{id}/status` 停用；停用后旧 token 立刻 403（角色与状态以库里为准）；
+- 演示前端有登录卡片，「评测与设置 → 账号与邀请码」里能发码、停用账号。
+
+```bash
+curl -s -X POST http://127.0.0.1:8080/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"***REMOVED***"}'        # 取 access_token
+curl -s http://127.0.0.1:8080/talent                      # 无 token → 401
+curl -s http://127.0.0.1:8080/talent -H "Authorization: Bearer <token>"   # → 200
+```
+
+细节（错误码表、事务边界、token 放 query 的取舍）见 `docs/auth.md`。
+
 ## Known Limitations
 
 - **P2-06 判定准确率缺黄金集**：Requirement Verdict Accuracy 目前无法计算，报告里显式写"数据未接入"。人工标注 ≥100 条判定黄金集落地后，该指标会自动从"未接入"变成真值——因为读的是产物文件，不是写死的字符串。
@@ -236,4 +254,4 @@ tests/          297 passed / 4 skipped（4 个为真实外部依赖集成测试�
 > 基于 FastAPI + Qdrant + LangGraph 的简历-JD 匹配系统：候选人 5 路 / 岗位 4 路命名向量分粒度召回，RRF 融合且硬过滤下推到向量库 Filter 层；LangGraph 有状态精判逐条产出 verdict，每条结论强制引用原文 chunk 与字符偏移；`evidence_verifier` 做 range→length→exact-match 三重复核，`verified=False` 的结论降级、不计分并打风险标记；Docker Compose 编排 Qdrant，集成测试与证据核验用例共 297 passed / 4 skipped，契约校验 0 ERROR / 0 WARN。
 ## 文档索引
 
-`docs/architecture.md`（分层与数据流）· `docs/api.md`（端点与错误码）· `docs/evidence-rules.md`（证据规则）· `docs/weights.md`（权重与打分）· `docs/observability.md`（追踪与日志）· `docs/storage.md`（简历原件上云）· `docs/frontend-performance.md`（前端缓存与阶段反馈）· `docs/adr/`（设计取舍）· `docs/release-checklist.md`（发布验收）· `docs/demo.md`（演示脚本）
+`docs/architecture.md`（分层与数据流）· `docs/api.md`（端点与错误码）· `docs/evidence-rules.md`（证据规则）· `docs/weights.md`（权重与打分）· `docs/observability.md`（追踪与日志）· `docs/storage.md`（简历原件上云）· `docs/frontend-performance.md`（前端缓存与阶段反馈）· `docs/auth.md`（JWT 与邀请码）· `docs/adr/`（设计取舍）· `docs/release-checklist.md`（发布验收）· `docs/demo.md`（演示脚本）

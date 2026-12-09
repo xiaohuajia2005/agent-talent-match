@@ -142,6 +142,18 @@ class Settings(BaseSettings):
     # 后端选择：auto 按 endpoint 猜（含 aliyuncs.com → OSS，否则标准 S3）；也可强制 s3 / oss
     storage_backend: str = "auto"
 
+    # ---------- 鉴权与账号（P7）----------
+    # JWT 密钥：生产环境必须在 .env 里换成随机长串（`openssl rand -hex 32`）；
+    # 留空时用内置开发密钥，并在启动日志里告警一次（不阻断本地跑）。
+    jwt_secret: str = ""
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = Field(default=720, ge=5, le=60 * 24 * 30)
+    # 默认管理员：启动时若 users 表里没有这个用户名就自动建一个（密码只在这里读一次）
+    auth_admin_username: str = "admin"
+    auth_admin_password: str = "***REMOVED***"
+    # 账号库路径；留空则与报告业务库共用同一个 sqlite 文件（users / invitation_codes 两张表）
+    auth_db_path: str = ""
+
     # ---------- 便利属性 ----------
     @property
     def allowed_suffixes(self) -> tuple[str, ...]:
@@ -164,6 +176,12 @@ class Settings(BaseSettings):
                 self.s3_bucket_name.strip(),
             ]
         )
+
+    @property
+    def jwt_secret_or_dev(self) -> str:
+        """没配 JWT_SECRET 时给一个固定开发密钥，保证重启后已签发的 token 仍然有效。"""
+        return self.jwt_secret.strip() or "dev-only-insecure-secret-change-me"
+
 
 
 @lru_cache(maxsize=1)

@@ -31,10 +31,14 @@ def agent_service() -> MatchAgentService:
 
 
 @pytest.fixture()
-def agent_client(agent_service: MatchAgentService, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def agent_client(
+    agent_service: MatchAgentService,
+    monkeypatch: pytest.MonkeyPatch,
+    admin_headers: dict[str, str],
+) -> TestClient:
     routes.get_agent_service.cache_clear()
     monkeypatch.setattr(routes, "get_agent_service", lambda: agent_service)
-    return TestClient(app)
+    return TestClient(app, headers=admin_headers)
 
 
 def _start(client: TestClient) -> dict:

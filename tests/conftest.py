@@ -19,6 +19,9 @@ os.environ.setdefault("LANGGRAPH_CHECKPOINT_BACKEND", "memory")
 _TMP_DATA = Path(tempfile.mkdtemp(prefix="atm-pytest-"))
 os.environ.setdefault("SQLITE_PATH", str(_TMP_DATA / "app.sqlite"))
 os.environ.setdefault("REPORT_DB_PATH", str(_TMP_DATA / "app.sqlite"))
+# P7：账号库同样落临时目录，且用固定的测试密钥（不读 .env，避免污染生产账号库）
+os.environ.setdefault("AUTH_DB_PATH", str(_TMP_DATA / "auth.sqlite"))
+os.environ.setdefault("JWT_SECRET", "pytest-secret-not-for-production")
 # P8：本机 .env 里有真阿里云 OSS 凭证，pydantic-settings 会把 .env 读进来，
 # 导致单测真的往生产桶里传文件、走 302 去外网。这里统一压成空串（空串优先于 .env），
 # 让所有用例默认走「无对象存储」分支；要测云端形态的用例自己显式传 Settings 或打桩。
@@ -38,6 +41,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.main import app  # noqa: E402
 
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "***REMOVED***"
+
 
 @pytest.fixture()
 def settings():
@@ -46,6 +52,44 @@ def settings():
     get_settings.cache_clear()
 
 
+# ---------- P7 鉴权基建 ----------
+@pytest.fixture(scope="session")
+def auth_store():
+    """整个测试会话共用一个账号库（临时文件），并保证有默认管理员。"""
+    from app.auth.store import get_auth_store
+
+    store = get_auth_store()
+    store.ensure_admin(ADMIN_USERNAME, ADMIN_PASSWORD)
+    return store
+
+
+@pytest.fixture(scope="session")
+def admin_token(auth_store) -> str:
+    from app.auth.security import create_access_token
+
+    user = auth_store.get_by_username(ADMIN_USERNAME)
+    assert user is not None
+    return create_access_token(user["username"], user["role"])
+
+
 @pytest.fixture()
-def client() -> TestClient:
+def admin_headers(admin_token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {admin_token}"}
+
+
+@pytest.fixture()
+def anon_client(auth_store) -> TestClient:
+    """不带任何凭据的客户端：用来验证 401。依赖 auth_store 只为确保默认管理员已存在。"""
     return TestClient(app)
+
+
+@pytest.fixture()
+def authed_client(admin_headers: dict[str, str]) -> TestClient:
+    """默认管理员身份的客户端：业务接口用例都该用它。"""
+    return TestClient(app, headers=admin_headers)
+
+
+@pytest.fixture()
+def client(admin_headers: dict[str, str]) -> TestClient:
+    """历史名字保留：P7 起等同 authed_client，所以 350+ 个老用例不用改调用方式。"""
+    return TestClient(app, headers=admin_headers)

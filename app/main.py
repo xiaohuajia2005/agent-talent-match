@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -15,6 +16,8 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.routes import router
+from app.auth.routes import admin_router, router as auth_router
+from app.auth.store import get_auth_store
 from app.config import get_settings
 from app.errors import AppError, ErrorCode
 
@@ -42,29 +45,49 @@ def _configure_logging(level: str) -> None:
     )
 
 
+def _bootstrap_auth(settings) -> None:
+    """启动自检：建表（构造 store 时 `CREATE TABLE IF NOT EXISTS`）+ 兜底管理员。"""
+    store = get_auth_store()
+    store.ensure_admin(settings.auth_admin_username, settings.auth_admin_password)
+    if not settings.jwt_secret.strip():
+        logging.getLogger("app.auth").warning(
+            "未配置 JWT_SECRET，正在使用内置开发密钥；对外部署前务必在 .env 里换成随机长串"
+        )
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     _configure_logging(settings.log_level)
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        _bootstrap_auth(settings)
+        yield
+
     app = FastAPI(
         title="agent-talent-match",
         version=__version__,
+        lifespan=lifespan,
         description=(
-            "P4：召回（P2）→ LangGraph 精判（P3）→ 人工门控 → 正式 MatchReport 落库（本阶段）。"
+            "P7：在 P4 报告链路之上加 JWT 鉴权 + 邀请码注册 + 账号停用；"
+            "业务端点（/resumes、/jobs、/talent、/match、/evidence）统一要求 Bearer token，"
+            "账号管理端点仅 admin 可用。"
             "approve 后按 requirement.weight 纯计算加权得分（每条得分绑定已回查证据），"
-            "报告写入独立 sqlite 业务库，与 checkpoint 解耦；"
-            "查询接口 /match/reports/{report_id} 与 /match/reports?job_id= 只读。"
-            "不含前端与批量异步任务（P5）。"
+            "报告写入独立 sqlite 业务库，与 checkpoint 解耦。"
         ),
     )
     app.include_router(router)
+    app.include_router(auth_router)
+    app.include_router(admin_router)
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
         logging.getLogger("app.error").warning(
             "业务异常 %s %s -> %s(%s)", request.method, request.url.path, exc.code.value, exc.message
         )
-        return JSONResponse(status_code=exc.status_code, content=exc.to_dict())
+        return JSONResponse(
+            status_code=exc.status_code, content=exc.to_dict(), headers=exc.headers or None
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(

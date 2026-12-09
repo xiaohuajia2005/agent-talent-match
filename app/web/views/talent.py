@@ -140,8 +140,8 @@ def _iframe(url: str, height: int = 520) -> None:
 def _render_resume(api: MatchApi, candidate_id: str, resume: dict | None) -> None:
     if resume:
         st.caption(f'{resume.get("filename")} · {resume.get("size_bytes", 0) // 1024} KB')
-        browser_base = getattr(api, "public_base_url", None) or api.base_url
-        endpoint = f"{browser_base}/talent/{candidate_id}/resume"
+        # 浏览器直接 GET 带不了 Authorization 头，所以地址里带 ?token=（后端专门放行这个端点）
+        endpoint = api.resume_url(candidate_id)
         object_key = resume.get("object_key") or ""
 
         if object_key:
@@ -192,8 +192,7 @@ def _render_inline_pdf(api: MatchApi, candidate_id: str, resume: dict) -> None:
         except Exception:  # noqa: BLE001 - 未装 streamlit-pdf 时退回 iframe 预览
             shown = False
     if not shown:
-        browser_base = getattr(api, "public_base_url", None) or api.base_url
-        _iframe(f"{browser_base}/talent/{candidate_id}/resume")
+        _iframe(api.resume_url(candidate_id))
     st.download_button(
         "下载简历 PDF",
         data,
@@ -261,7 +260,7 @@ def _render_detail(api: MatchApi, candidate_id: str) -> None:
     show_flash("talent")
 
     try:
-        detail = cached_talent_detail(api.base_url, api.timeout, candidate_id)
+        detail = cached_talent_detail(api.base_url, api.timeout, candidate_id, token=api.token)
     except ApiError as exc:
         st.error(exc.user_text())
         return
@@ -308,7 +307,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
         return
 
     try:
-        payload = cached_talent(api.base_url, api.timeout)
+        payload = cached_talent(api.base_url, api.timeout, token=api.token)
     except ApiError as exc:
         st.error(exc.user_text())
         return

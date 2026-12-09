@@ -1,0 +1,106 @@
+# 鉴权与账号（P7）
+
+一套「小团队能用」的账号体系：JWT + bcrypt + 一次性邀请码。没有引入 OAuth、没有第三方登录，
+也不依赖外部数据库——账号就存在报告库同目录的 sqlite 里（`users` + `invitation_codes` 两张表）。
+
+## 1. 数据模型
+
+```sql
+users(id, username UNIQUE, password_hash, role IN ('admin','user'), is_active, created_at)
+invitation_codes(id, code UNIQUE, is_used, expires_at, created_by, created_at, used_by, used_at)
+```
+
+- 口令只存 bcrypt hash（`$2b$12$...`），任何接口都不会返回 `password_hash`；
+- `role` 只有两级：`admin` 能发邀请码、看用户、停用账号；`user` 只能用业务接口；
+- 邀请码**一次性**：注册成功即 `is_used=1`，同一码第二次用返回 `INVITE_USED`；
+- 建表用 `CREATE TABLE IF NOT EXISTS`，老库直接升级，不需要迁移脚本。
+
+默认管理员 `admin / ***REMOVED***` 在**应用启动时**兜底创建（`app/main.py` 的 lifespan）：
+已存在同名用户则只补齐 `role=admin`，绝不覆盖已经改过的密码。
+
+## 2. 接口
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/auth/login` | 公开 | `{username,password}` → `{access_token, token_type, expires_in, user}` |
+| POST | `/auth/register` | 公开 + 邀请码 | `{username,password,invite_code}` → 201；码作废 |
+| GET | `/auth/me` | 登录 | 前端拿它验证 token 是否还有效 |
+| POST | `/invitations` | admin | `{expires_in_days?, count?}` → 明文 code |
+| GET | `/invitations` | admin | 列出邀请码（排查「码给谁了」） |
+| GET | `/users` | admin | 用户列表（不含 hash） |
+| PATCH | `/users/{id}/status` | admin | `{is_active: bool}`；不能停用自己 |
+
+业务端点（`/resumes/*`、`/jobs*`、`/talent*`、`/match/*`、`/evidence/verify`）统一挂在
+`app/api/routes.py` 的 `protected` 路由组上，组级依赖就是 `get_current_user`；
+`/healthz` 保持公开，方便探活与前端侧栏显示版本。
+
+`GET /talent/{id}/resume` 是唯一例外：它挂在 `browser` 组上，因为 iframe / 下载按钮
+由浏览器直接发起 GET，带不了自定义请求头，所以额外接受 `?token=<JWT>`。
+
+```bash
+# 登录拿 token
+curl -s -X POST http://127.0.0.1:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"***REMOVED***"}'
+
+# 无 token → 401
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/talent
+
+# 带 token → 200
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/talent \
+  -H "Authorization: Bearer $TOKEN"
+
+# 管理员发码 → 用码注册
+curl -s -X POST http://127.0.0.1:8080/invitations -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"expires_in_days":7}'
+curl -s -X POST http://127.0.0.1:8080/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"alice","password":"alice123","invite_code":"<上一步的 code>"}'
+```
+
+## 3. 错误码
+
+| HTTP | code | 触发条件 |
+| --- | --- | --- |
+| 401 | `UNAUTHORIZED` | 没带 token / token 签名不对 / 过期 / 用户已不存在 |
+| 401 | `INVALID_CREDENTIALS` | 登录时用户名或密码错（两种情况同一个码，不泄露用户名是否存在） |
+| 403 | `FORBIDDEN` | 已登录但角色不够；管理员试图停用自己 |
+| 403 | `USER_DISABLED` | 账号被停用后仍拿旧 token 访问 / 再次登录 |
+| 400 | `INVITE_INVALID` | 邀请码不存在或已过期 |
+| 400 | `INVITE_USED` | 邀请码已被使用 |
+| 409 | `USERNAME_TAKEN` | 注册/建号时用户名重复 |
+
+401 会带 `WWW-Authenticate: Bearer`，方便标准客户端识别。
+
+## 4. 三个关键设计
+
+**角色以数据库为准，不信 token 里的 role。** token 里的 `role` 只是签发时的快照；
+`get_current_user` 每次请求都会按 `sub` 回库读用户，所以管理员一停用某人，那人手里的
+旧 token 立刻失效（403），不用等 12 小时过期。代价是每个请求多一次 sqlite 主键查询——量级可忽略。
+
+**注册是「建号 + 作废码」一个事务。** 先 `check_invitation` 做只读校验给出明确错误，
+再在同一个连接事务里 `INSERT users` + `UPDATE invitation_codes ... WHERE is_used=0`，
+靠 `rowcount` 判断有没有被并发抢走；任何一步失败整体回滚，不会出现「码没了但人没建成」。
+
+**口令校验不区分「用户不存在」和「密码错」。** 两种都返回 `INVALID_CREDENTIALS`，
+避免用登录接口枚举用户名。bcrypt 的 `truncate_error=False` 让超长口令被截断而不是 500。
+
+## 5. 前端怎么接
+
+Streamlit 侧（`app/web/`）：
+
+- 没 token → 只渲染登录卡片（`app/web/app.py::_render_login`），业务页一行都不执行，
+  所以不会满屏 401；
+- 登录成功后 token 存 `session_state["api_token"]`，`MatchApi` 每次请求自动加
+  `Authorization: Bearer ...`；换账号/退出时清 `st.cache_data`，避免串权限；
+- 无界面部署可直接设 `ATM_API_TOKEN`（环境变量或 Streamlit secrets）跳过登录页；
+- 「评测与设置」页里管理员能看到「账号与邀请码」：列用户、停用/启用、一键生成邀请码。
+
+## 6. 已知取舍
+
+- **token 放 query 只给简历原件这一个端点**：`?token=` 会进浏览器历史与后端访问日志。
+  真要对外演示，应该改成「登录换一张一次性下载票据」。当前把风险写在这里，不假装没有。
+- **没有刷新 token / 没有登出黑名单**：JWT 无状态，退出只是前端丢弃 token；
+  要强制下线就停用账号（服务端读库，立刻生效）。
+- **默认管理员口令是公开的 `***REMOVED***`**：只在首次启动兜底用；对外部署前必须改
+  `AUTH_ADMIN_PASSWORD`（或登录后换号）。启动日志在没配 `JWT_SECRET` 时会告警。

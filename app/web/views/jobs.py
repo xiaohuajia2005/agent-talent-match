@@ -49,7 +49,7 @@ def _salary_text(text: str) -> str:
 def _report_count(api: MatchApi, job_id: str) -> int | None:
     """每个岗位的报告数（60s 缓存，避免列表页 rerun 时的 N+1 请求）。"""
     try:
-        listing = cached_reports(api.base_url, api.timeout, job_id, 100)
+        listing = cached_reports(api.base_url, api.timeout, job_id, 100, token=api.token)
     except ApiError:
         return None
     return len(listing.get("reports") or [])
@@ -57,7 +57,7 @@ def _report_count(api: MatchApi, job_id: str) -> int | None:
 
 def _render_list(api: MatchApi) -> None:
     try:
-        payload = cached_jobs(api.base_url, api.timeout)
+        payload = cached_jobs(api.base_url, api.timeout, token=api.token)
     except ApiError as exc:
         st.error(exc.user_text())
         return
@@ -118,7 +118,7 @@ def _render_detail(api: MatchApi, job_id: str) -> None:
         st.rerun()
 
     try:
-        payload = cached_job(api.base_url, api.timeout, job_id)
+        payload = cached_job(api.base_url, api.timeout, job_id, token=api.token)
     except ApiError as exc:
         st.error(exc.user_text())
         return

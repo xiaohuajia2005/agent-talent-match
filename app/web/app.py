@@ -119,6 +119,54 @@ def _secrets_map() -> dict[str, object]:
         return {}
 
 
+# ---------- P7 登录 ----------
+def _token(config: WebConfig) -> str:
+    """会话里的 token 优先；其次环境变量 ATM_API_TOKEN（无界面部署用）。"""
+    return str(st.session_state.get("api_token") or config.api_token or "").strip()
+
+
+def _render_login(config: WebConfig) -> bool:
+    """没登录就只画登录卡片，业务页一行都不渲染。返回是否已登录。"""
+    if _token(config):
+        return True
+
+    st.markdown(
+        '<div class="atm-brand atm-brand--gate">'
+        '<div><span class="atm-brand__mark">AI</span>'
+        '<span class="atm-brand__name">人才匹配</span></div>'
+        '<div class="atm-brand__sub">简历 · JD · 可解释匹配</div>'
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    left, mid, right = st.columns([1, 1.1, 1])
+    with mid:
+        st.markdown("#### 登录")
+        st.caption("账号由管理员发邀请码注册；首次部署的默认管理员是 admin / ***REMOVED***。")
+        with st.form("login-form", clear_on_submit=False):
+            username = st.text_input("账号", value="admin", autocomplete="username")
+            password = st.text_input("密码", type="password", autocomplete="current-password")
+            submitted = st.form_submit_button("登录", type="primary", width="stretch")
+        if submitted:
+            api = MatchApi(config.api_base_url, config=config)
+            try:
+                with st.status("正在登录…", expanded=False) as status:
+                    body = api.login(username.strip(), password)
+                    me = body.get("user") or api.me().get("user") or {}
+                    st.write(f"已登录：{me.get('username')}（{me.get('role')}）")
+                    status.update(label="登录成功", state="complete")
+            except ApiError as exc:
+                st.error(exc.user_text())
+            else:
+                st.session_state["api_token"] = api.token
+                st.session_state["api_user"] = me
+                st.session_state["api_base_url"] = config.api_base_url
+                from app.web.cache import invalidate as invalidate_cache
+
+                invalidate_cache()  # 换人换权限，旧缓存一律作废
+                st.rerun()
+    return False
+
+
 def _sidebar(api_base_default: str, page: str) -> None:
     with st.sidebar:
         st.markdown(
@@ -129,6 +177,15 @@ def _sidebar(api_base_default: str, page: str) -> None:
             "</div>",
             unsafe_allow_html=True,
         )
+        if user := st.session_state.get("api_user"):
+            st.caption(f"当前账号：{user.get('username')}（{user.get('role')}）")
+            if st.button("退出登录", key="nav-logout", width="stretch"):
+                st.session_state.pop("api_token", None)
+                st.session_state.pop("api_user", None)
+                from app.web.cache import invalidate as invalidate_cache
+
+                invalidate_cache()
+                st.rerun()
         for name, key in NAV_ITEMS:
             st.button(
                 name,
@@ -168,10 +225,18 @@ def main() -> None:
     # 地址三层来源：环境变量 > Streamlit secrets（云端在 App settings 里贴）> 本机默认值
     config = WebConfig.from_env(_secrets_map())
 
+    # P7：没 token 就只画登录页（业务页完全不渲染，也就不会打出 401 的错）
+    if not _render_login(config):
+        return
+
     page = _resolve_page()
     st.session_state["page"] = page
     _sidebar(config.api_base_url, page)
-    api = MatchApi(st.session_state.get("api_base_url", config.api_base_url), config=config)
+    api = MatchApi(
+        st.session_state.get("api_base_url", config.api_base_url),
+        config=config,
+        token=_token(config),
+    )
 
     try:
         PAGES[page](api, config)

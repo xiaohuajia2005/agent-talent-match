@@ -194,18 +194,21 @@ def render(api: MatchApi, config: WebConfig) -> None:
             invalidate_cache()  # 手动刷新：先清缓存再拉，否则 30s 内还是旧会话
             if thread_id:
                 try:
-                    st.session_state["session"] = cached_session(api.base_url, api.timeout, thread_id)
+                    st.session_state["session"] = cached_session(api.base_url, api.timeout, thread_id, token=api.token)
                 except ApiError as exc:
                     st.warning(exc.user_text())
             job_id = st.session_state.get("job_id")
             if job_id:
                 try:
-                    listing = cached_reports(api.base_url, api.timeout, job_id, 5)
+                    listing = cached_reports(api.base_url, api.timeout, job_id, 5, token=api.token)
                     reports = listing.get("reports") or []
                     if reports:
                         st.session_state["report_id"] = reports[0]["report_id"]
                         st.session_state["report"] = cached_report(
-                            api.base_url, api.timeout, reports[0]["report_id"]
+                            api.base_url,
+                            api.timeout,
+                            reports[0]["report_id"],
+                            token=api.token,
                         )
                 except ApiError:
                     pass

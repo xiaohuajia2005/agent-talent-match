@@ -77,6 +77,8 @@ class WebConfig:
     embedding_model: str = "bge-m3"
     api_timeout: float = 180.0
     probe_timeout: float = 60.0
+    # P7：无界面部署（云端 Demo / 冒烟脚本）可以直接注入一个长期 token，跳过登录页
+    api_token: str = ""
     eval_dir: Path = PROJECT_ROOT / "eval" / "reports"
     default_dataset: Path = PROJECT_ROOT / "eval" / "golden_set.live.json"
 
@@ -135,5 +137,6 @@ class WebConfig:
             embedding_model=_setting(overrides, "ATM_EMBEDDING_MODEL", "bge-m3"),
             api_timeout=_env_float("ATM_WEB_TIMEOUT", 180.0),
             probe_timeout=_env_float("ATM_WEB_PROBE_TIMEOUT", 60.0),
+            api_token=_setting(overrides, "ATM_API_TOKEN", ""),
             eval_dir=Path(os.getenv("EVALUATION_REPORT_DIR", str(PROJECT_ROOT / "eval" / "reports"))),
         )

@@ -49,12 +49,13 @@ def report_client(
     agent_service: MatchAgentService,
     report_service: ReportService,
     monkeypatch: pytest.MonkeyPatch,
+    admin_headers: dict[str, str],
 ) -> TestClient:
     routes.get_agent_service.cache_clear()
     routes.get_report_service.cache_clear()
     monkeypatch.setattr(routes, "get_agent_service", lambda: agent_service)
     monkeypatch.setattr(routes, "get_report_service", lambda: report_service)
-    return TestClient(app)
+    return TestClient(app, headers=admin_headers)
 
 
 def _approve(client: TestClient) -> dict:

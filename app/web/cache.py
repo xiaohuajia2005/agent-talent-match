@@ -25,62 +25,62 @@ STATE_TTL = 30
 PROBE_TTL = 10
 
 
-def _api(base_url: str, timeout: float) -> MatchApi:
-    return MatchApi(base_url=base_url, timeout=timeout)
+def _api(base_url: str, timeout: float, token: str = "") -> MatchApi:
+    return MatchApi(base_url=base_url, timeout=timeout, token=token)
 
 
 # ---------------------------------------------------------------- 岗位
 @st.cache_data(ttl=LIST_TTL, show_spinner=False)
-def jobs(base_url: str, timeout: float) -> dict[str, Any]:
-    return _api(base_url, timeout).jobs()
+def jobs(base_url: str, timeout: float, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).jobs()
 
 
 @st.cache_data(ttl=LIST_TTL, show_spinner=False)
-def job(base_url: str, timeout: float, job_id: str) -> dict[str, Any]:
-    return _api(base_url, timeout).job(job_id)
+def job(base_url: str, timeout: float, job_id: str, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).job(job_id)
 
 
 # ---------------------------------------------------------------- 人才库
 @st.cache_data(ttl=LIST_TTL, show_spinner=False)
-def talent(base_url: str, timeout: float) -> dict[str, Any]:
-    return _api(base_url, timeout).talent()
+def talent(base_url: str, timeout: float, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).talent()
 
 
 @st.cache_data(ttl=LIST_TTL, show_spinner=False)
-def talent_detail(base_url: str, timeout: float, candidate_id: str) -> dict[str, Any]:
-    return _api(base_url, timeout).talent_detail(candidate_id)
+def talent_detail(base_url: str, timeout: float, candidate_id: str, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).talent_detail(candidate_id)
 
 
 # ---------------------------------------------------------------- 报告 / 会话
 @st.cache_data(ttl=STATE_TTL, show_spinner=False)
-def reports(base_url: str, timeout: float, job_id: str, limit: int = 20) -> dict[str, Any]:
-    return _api(base_url, timeout).reports(job_id, limit=limit)
+def reports(base_url: str, timeout: float, job_id: str, limit: int = 20, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).reports(job_id, limit=limit)
 
 
 @st.cache_data(ttl=STATE_TTL, show_spinner=False)
-def report(base_url: str, timeout: float, report_id: str) -> dict[str, Any]:
-    return _api(base_url, timeout).report(report_id)
+def report(base_url: str, timeout: float, report_id: str, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).report(report_id)
 
 
 @st.cache_data(ttl=STATE_TTL, show_spinner=False)
-def session(base_url: str, timeout: float, thread_id: str) -> dict[str, Any]:
-    return _api(base_url, timeout).session(thread_id)
+def session(base_url: str, timeout: float, thread_id: str, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).session(thread_id)
 
 
 # ---------------------------------------------------------------- 服务探针
 @st.cache_data(ttl=PROBE_TTL, show_spinner=False)
-def health(base_url: str, timeout: float = 5.0) -> dict[str, Any]:
-    return _api(base_url, timeout).healthz(timeout=timeout)
+def health(base_url: str, timeout: float = 5.0, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).healthz(timeout=timeout)
 
 
 @st.cache_data(ttl=PROBE_TTL, show_spinner=False)
-def qdrant(base_url: str, timeout: float = 5.0) -> dict[str, Any]:
-    return _api(base_url, timeout).qdrant_summary(timeout=timeout)
+def qdrant(base_url: str, timeout: float = 5.0, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).qdrant_summary(timeout=timeout)
 
 
 @st.cache_data(ttl=PROBE_TTL, show_spinner=False)
-def ollama(base_url: str, timeout: float = 5.0) -> dict[str, Any]:
-    return _api(base_url, timeout).ollama_status(timeout=timeout)
+def ollama(base_url: str, timeout: float = 5.0, token: str = "") -> dict[str, Any]:
+    return _api(base_url, timeout, token).ollama_status(timeout=timeout)
 
 
 # ---------------------------------------------------------------- 失效

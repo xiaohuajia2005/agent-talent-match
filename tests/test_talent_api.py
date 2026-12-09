@@ -158,7 +158,9 @@ class FakeCatalog:
 
 
 @pytest.fixture()
-def talent_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def talent_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, admin_headers: dict[str, str]
+) -> TestClient:
     store = TalentStore(tmp_path / "talent.sqlite")
     report_service = ReportService(store=ReportStore(tmp_path / "talent.sqlite"))
     report_service.store.save(
@@ -192,7 +194,7 @@ def talent_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient
     monkeypatch.setattr(routes, "get_talent_store", lambda: store)
     monkeypatch.setattr(routes, "get_catalog", lambda: FakeCatalog())
     monkeypatch.setattr(routes, "get_report_service", lambda: report_service)
-    return TestClient(app)
+    return TestClient(app, headers=admin_headers)
 
 
 def test_talent_list_returns_six_columns_source_fields(talent_client: TestClient) -> None:

@@ -68,7 +68,7 @@ def _clean_cache():
 
 
 def _patch_api(monkeypatch, api: FakeApi) -> None:
-    monkeypatch.setattr(cache, "_api", lambda base_url, timeout: api)
+    monkeypatch.setattr(cache, "_api", lambda base_url, timeout, token="": api)
 
 
 # ---------------------------------------------------------------- 缓存命中

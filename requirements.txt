@@ -32,3 +32,9 @@ pypinyin>=0.53,<1.0
 # P7 对象存储：简历原件上云（Cloudflare R2 / S3 / MinIO 通用）
 # 未配置 S3_* 时 StorageClient 返回 None，自动降级为本地 sqlite BLOB
 boto3>=1.34,<2.0
+
+# P7 鉴权与账号：口令哈希 + JWT
+# passlib[bcrypt]：只存 bcrypt hash（$2b$12$...），不存明文；bcrypt 由 passlib 一并装上
+# python-jose[cryptography]：HS256 签/验 JWT；cryptography 是它的后端依赖
+passlib[bcrypt]>=1.7.4,<2.0
+python-jose[cryptography]>=3.3,<4.0

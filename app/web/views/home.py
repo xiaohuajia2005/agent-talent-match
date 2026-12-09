@@ -76,7 +76,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
 
     with c1:
         try:
-            health = cached_health(api.base_url)
+            health = cached_health(api.base_url, token=api.token)
             status_card(
                 "FastAPI",
                 "业务接口服务",
@@ -88,7 +88,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
 
     with c2:
         try:
-            summary = cached_qdrant(api.base_url)
+            summary = cached_qdrant(api.base_url, token=api.token)
             status_card("Qdrant", "向量库，存放简历、岗位片段", True, [_collection_summary(summary)])
         except ApiError:
             status_card("Qdrant", "向量库，存放简历、岗位片段", False, ["向量库不可用"])
@@ -96,7 +96,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
     with c3:
         probe = st.session_state.get("embed_probe")
         try:
-            ollama_payload = cached_ollama(api.base_url)
+            ollama_payload = cached_ollama(api.base_url, token=api.token)
             installed = bool(ollama_payload.get("installed"))
             lines = ["bge-m3 已就绪" if installed else "bge-m3 未找到"]
             if probe:

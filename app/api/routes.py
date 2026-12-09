@@ -11,12 +11,13 @@ import logging
 from functools import lru_cache
 from typing import Any
 
-from fastapi import APIRouter, Body, File, Path, Query, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Path, Query, Response, UploadFile
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from app import __version__
 from app.agent.service import MatchAgentService
+from app.auth.deps import get_current_user, get_current_user_allow_query_token
 from app.config import get_settings
 from app.contracts import validate_recall_request, validate_recall_response
 from app.errors import AppError, ErrorCode
@@ -32,6 +33,13 @@ from app.talent.store import TalentStore
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+# P7 鉴权分层：
+# - router：公开端点（/healthz）；
+# - protected：所有业务端点（简历 / 岗位 / 召回 / 精判 / 报告 / 人才库 / 证据），统一要登录；
+# - browser：浏览器直接 GET 的端点（简历原件 302），除请求头外还接受 ?token=。
+protected = APIRouter(dependencies=[Depends(get_current_user)])
+browser = APIRouter(dependencies=[Depends(get_current_user_allow_query_token)])
 
 
 @lru_cache(maxsize=1)
@@ -113,7 +121,7 @@ def healthz() -> HealthResponse:
 
 
 # ---------- 简历摄取 ----------
-@router.post("/resumes/parse", tags=["ingest"])
+@protected.post("/resumes/parse", tags=["ingest"])
 async def parse_resume_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
     """解析简历，返回结构化 candidate 与切分信息，不写库。"""
     data = await _read_upload(file)
@@ -137,7 +145,7 @@ async def parse_resume_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
     }
 
 
-@router.post("/resumes/ingest", tags=["ingest"])
+@protected.post("/resumes/ingest", tags=["ingest"])
 async def ingest_resume_endpoint(file: UploadFile = File(...)) -> dict[str, Any]:
     """解析 + 多路向量化 + 原文分块，写入 Qdrant；顺带把原件与档案落到人才库。
 
@@ -163,14 +171,14 @@ def _looks_like_job(body: dict[str, Any]) -> bool:
     return {"job_id", "basic", "requirements"} <= set(body.keys())
 
 
-@router.post("/jobs/parse", tags=["ingest"])
+@protected.post("/jobs/parse", tags=["ingest"])
 def parse_job_endpoint(payload: JobTextRequest) -> dict[str, Any]:
     """自由文本 JD → 结构化 job JSON（不写库，便于先看解析质量）。"""
     job = get_pipeline().parse_job_text(payload.job_text, job_id=payload.job_id)
     return {"job_id": job["job_id"], "parsed_from_text": True, "job": job}
 
 
-@router.post("/jobs/ingest", tags=["ingest"])
+@protected.post("/jobs/ingest", tags=["ingest"])
 def ingest_job_endpoint(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     """岗位入库，支持两种请求体：
 
@@ -211,7 +219,7 @@ class RecallRequestModel(BaseModel):
     chunks_per_candidate: int | None = Field(None, ge=0, le=10)
 
 
-@router.post("/match/recall", tags=["match"])
+@protected.post("/match/recall", tags=["match"])
 def recall_endpoint(payload: RecallRequestModel) -> dict[str, Any]:
     """多路命名向量召回 + RRF 融合；硬过滤在 Qdrant Filter 层下推（ADR-0004）。"""
     if payload.job is None and not (payload.job_text and payload.job_text.strip()):
@@ -246,7 +254,7 @@ class EvidenceVerifyRequest(BaseModel):
     evidence: dict[str, Any] = Field(..., description="待校验的 evidence 对象")
 
 
-@router.post("/evidence/verify", tags=["evidence"])
+@protected.post("/evidence/verify", tags=["evidence"])
 def verify_evidence_endpoint(payload: EvidenceVerifyRequest) -> dict[str, Any]:
     """证据回查：范围 → 长度 → 精确匹配（ADR-0002 §2.3）。"""
     result = verify_evidence(payload.chunk_text, payload.evidence)
@@ -286,7 +294,7 @@ class ReviewRequestModel(BaseModel):
     feedback: str | None = Field(None, max_length=2000)
 
 
-@router.post("/match/analyze/{job_id}", tags=["match"])
+@protected.post("/match/analyze/{job_id}", tags=["match"])
 def analyze_endpoint(
     job_id: str = Path(..., pattern=JOB_ID_PATTERN, description="岗位 ID"),
     payload: AnalyzeRequestModel = Body(...),
@@ -313,7 +321,7 @@ def analyze_endpoint(
     )
 
 
-@router.get("/match/sessions/{thread_id}", tags=["match"])
+@protected.get("/match/sessions/{thread_id}", tags=["match"])
 def session_endpoint(
     thread_id: str = Path(..., pattern=THREAD_ID_PATTERN, description="会话 ID"),
 ) -> dict[str, Any]:
@@ -321,7 +329,7 @@ def session_endpoint(
     return get_agent_service().get_session(thread_id)
 
 
-@router.post("/match/review/{thread_id}", tags=["match"])
+@protected.post("/match/review/{thread_id}", tags=["match"])
 def review_endpoint(
     thread_id: str = Path(..., pattern=THREAD_ID_PATTERN, description="会话 ID"),
     payload: ReviewRequestModel = Body(...),
@@ -345,7 +353,7 @@ def review_endpoint(
 REPORT_ID_PATTERN = r"^rep-[a-z0-9]{8,24}$"
 
 
-@router.get("/match/reports/{report_id}", tags=["match"])
+@protected.get("/match/reports/{report_id}", tags=["match"])
 def report_detail_endpoint(
     report_id: str = Path(..., pattern=REPORT_ID_PATTERN, description="报告 ID"),
 ) -> dict[str, Any]:
@@ -353,7 +361,7 @@ def report_detail_endpoint(
     return get_report_service().get(report_id)
 
 
-@router.get("/match/reports", tags=["match"])
+@protected.get("/match/reports", tags=["match"])
 def report_list_endpoint(
     job_id: str = Query(..., pattern=JOB_ID_PATTERN, description="按岗位过滤（必填）"),
     limit: int | None = Query(None, ge=1, le=100, description="返回条数，默认 REPORT_LIST_DEFAULT_LIMIT"),
@@ -427,14 +435,14 @@ def _save_talent_record(candidate_id: str, data: bytes, filename: str) -> None:
         logger.warning("人才档案落库失败：%s", candidate_id, exc_info=True)
 
 
-@router.get("/jobs", tags=["talent"])
+@protected.get("/jobs", tags=["talent"])
 def jobs_endpoint() -> dict[str, Any]:
     """岗位目录：给首页岗位列表用（只读 Qdrant 岗位集合）。"""
     jobs = get_catalog().job_options()
     return {"jobs": jobs, "count": len(jobs)}
 
 
-@router.get("/jobs/{job_id}", tags=["talent"])
+@protected.get("/jobs/{job_id}", tags=["talent"])
 def job_detail_endpoint(job_id: str = Path(..., pattern=JOB_ID_PATTERN)) -> dict[str, Any]:
     """单个岗位：结构化字段 + 入库原文（JD 二级页用）。"""
     catalog = get_catalog()
@@ -468,7 +476,7 @@ def _report_candidate_detail(report_id: str | None, candidate_id: str) -> dict[s
     return None
 
 
-@router.get("/talent", tags=["talent"])
+@protected.get("/talent", tags=["talent"])
 def talent_list_endpoint() -> dict[str, Any]:
     """人才库列表：姓名首字母排序，附投递岗位、校招/社招、性别、LLM 评分与匹配度。"""
     store = get_talent_store()
@@ -495,7 +503,7 @@ def talent_list_endpoint() -> dict[str, Any]:
     }
 
 
-@router.get("/talent/{candidate_id}", tags=["talent"])
+@protected.get("/talent/{candidate_id}", tags=["talent"])
 def talent_detail_endpoint(candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN)) -> dict[str, Any]:
     """人才详情：档案 + 最近一次 LLM 判定明细 + 人工备注 + 原件元信息。"""
     store = get_talent_store()
@@ -528,7 +536,7 @@ class NoteRequest(BaseModel):
     note: str = Field(default="", max_length=4000, description="HR 人工备注")
 
 
-@router.put("/talent/{candidate_id}/note", tags=["talent"])
+@protected.put("/talent/{candidate_id}/note", tags=["talent"])
 def talent_note_endpoint(
     payload: NoteRequest,
     candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN),
@@ -537,7 +545,7 @@ def talent_note_endpoint(
     return get_talent_store().set_note(candidate_id, payload.note)
 
 
-@router.post("/talent/{candidate_id}/resume", tags=["talent"])
+@protected.post("/talent/{candidate_id}/resume", tags=["talent"])
 async def talent_resume_upload_endpoint(
     file: UploadFile = File(...),
     candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN),
@@ -555,9 +563,12 @@ async def talent_resume_upload_endpoint(
     )
 
 
-@router.get("/talent/{candidate_id}/resume", tags=["talent"])
+@browser.get("/talent/{candidate_id}/resume", tags=["talent"])
 def talent_resume_endpoint(candidate_id: str = Path(..., pattern=CANDIDATE_ID_PATTERN)) -> Response:
     """简历原件：云端形态返回 302 跳到对象存储，本地形态仍直接回流。
+
+    鉴权（P7）：checked by `get_current_user_allow_query_token`，因为这个端点由浏览器
+    直接 GET（iframe / 下载按钮），带不了自定义请求头，所以额外接受 `?token=`。
 
     - 有 object_key 且有公开域名 → 302 到公开地址（永久、最省事）；
     - 有 object_key 但没公开域名 → 302 到现场生成的 presigned URL（15 分钟）；
@@ -595,3 +606,8 @@ def talent_resume_endpoint(candidate_id: str = Path(..., pattern=CANDIDATE_ID_PA
         media_type=record.get("content_type") or "application/pdf",
         headers={"Content-Disposition": f'inline; filename="{record.get("filename") or "resume.pdf"}"'},
     )
+
+
+# 路由组挂载：公开 / 需登录 / 浏览器直连（允许 ?token=）
+router.include_router(protected)
+router.include_router(browser)

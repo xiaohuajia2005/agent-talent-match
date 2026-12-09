@@ -151,7 +151,7 @@ def _has_verified_evidence(cand: dict) -> bool:
 # ---------------- 会话 / 报告 ----------------
 def _load_session(api: MatchApi, thread_id: str) -> dict | None:
     try:
-        payload = cached_session(api.base_url, api.timeout, thread_id)
+        payload = cached_session(api.base_url, api.timeout, thread_id, token=api.token)
     except ApiError as exc:
         st.error(exc.user_text())
         return None
@@ -169,7 +169,7 @@ def _try_load_report(api: MatchApi, report_id: str | None) -> dict | None:
     if not report_id:
         return None
     try:
-        report = cached_report(api.base_url, api.timeout, report_id)
+        report = cached_report(api.base_url, api.timeout, report_id, token=api.token)
         st.session_state["report"] = report
         return report
     except ApiError as exc:
@@ -424,7 +424,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
         job_id = st.session_state.get("job_id")
         if col_b.button("按岗位查最近报告") and job_id:
             try:
-                listing = cached_reports(api.base_url, api.timeout, job_id, 5)
+                listing = cached_reports(api.base_url, api.timeout, job_id, 5, token=api.token)
                 reports = listing.get("reports") or []
                 if reports:
                     st.session_state["report_id"] = reports[0]["report_id"]

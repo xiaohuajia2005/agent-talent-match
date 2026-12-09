@@ -67,7 +67,11 @@ _ERROR_HINTS: dict[str, str] = {
 
 
 class MatchApi:
-    """对 FastAPI 的最小封装；`session` 参数用于单测注入假传输层。"""
+    """对 FastAPI 的最小封装；`session` 参数用于单测注入假传输层。
+
+    P7：后端所有业务接口都要 Bearer token。token 来源优先级：
+    构造参数 > WebConfig.api_token（环境变量 ATM_API_TOKEN）> 登录后由 `login()` 写入。
+    """
 
     def __init__(
         self,
@@ -77,6 +81,7 @@ class MatchApi:
         session: requests.Session | None = None,
         config: WebConfig | None = None,
         public_base_url: str | None = None,
+        token: str | None = None,
     ) -> None:
         self.config = config or WebConfig.from_env()
         self.base_url = (base_url or self.config.api_base_url).rstrip("/")
@@ -87,6 +92,43 @@ class MatchApi:
         ).rstrip("/")
         self.timeout = float(timeout or self.config.api_timeout)
         self._session = session or requests.Session()
+        self.token = (token or self.config.api_token or "").strip()
+
+    # ---------- 鉴权 ----------
+    @property
+    def authed(self) -> bool:
+        return bool(self.token)
+
+    def _auth_headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+
+    def login(self, username: str, password: str) -> dict[str, Any]:
+        """登录并记住 token（失败抛 ApiError，不会留下半截状态）。"""
+        body = self._request(
+            "POST", "/auth/login", json={"username": username, "password": password}
+        )
+        token = str(body.get("access_token") or "")
+        if not token:
+            raise ApiError("后端没有返回 access_token", status_code=500, url=self._url("/auth/login"))
+        self.token = token
+        return body
+
+    def me(self) -> dict[str, Any]:
+        return self._request("GET", "/auth/me")
+
+    def users(self) -> dict[str, Any]:
+        return self._request("GET", "/users")
+
+    def create_invitation(self, *, expires_in_days: int | None = None, count: int = 1) -> dict[str, Any]:
+        body: dict[str, Any] = {"count": count}
+        if expires_in_days:
+            body["expires_in_days"] = expires_in_days
+        return self._request("POST", "/invitations", json=body)
+
+    def set_user_status(self, user_id: int, is_active: bool) -> dict[str, Any]:
+        return self._request(
+            "PATCH", f"/users/{user_id}/status", json={"is_active": is_active}
+        )
 
     # ---------- 传输层 ----------
     def _url(self, path: str) -> str:
@@ -115,8 +157,12 @@ class MatchApi:
 
     def _request(self, method: str, path: str, *, timeout: float | None = None, **kwargs: Any) -> dict[str, Any]:
         url = self._url(path)
+        headers = dict(kwargs.pop("headers", None) or {})
+        headers.update(self._auth_headers())
         try:
-            resp = self._session.request(method, url, timeout=timeout or self.timeout, **kwargs)
+            resp = self._session.request(
+                method, url, timeout=timeout or self.timeout, headers=headers or None, **kwargs
+            )
         except requests.Timeout as exc:
             raise ApiError(
                 f"请求超时（>{timeout or self.timeout:.0f}s）：{method} {path}",
@@ -322,11 +368,20 @@ class MatchApi:
         files = {"file": (filename, content, "application/pdf")}
         return self._request("POST", f"/talent/{candidate_id}/resume", files=files)
 
+    def resume_url(self, candidate_id: str) -> str:
+        """给 iframe / 下载按钮用的原件地址。
+
+        浏览器直接发起的 GET 带不了 Authorization 头，所以把 token 放 query
+        （后端 `/talent/{id}/resume` 专门接受 `?token=`，见 app/auth/deps.py）。
+        """
+        url = f"{self.public_base_url}/talent/{candidate_id}/resume"
+        return f"{url}?token={self.token}" if self.token else url
+
     def resume_bytes(self, candidate_id: str) -> bytes:
         """读取简历原件字节（供 st.pdf 在线预览）。"""
         url = self._url(f"/talent/{candidate_id}/resume")
         try:
-            resp = self._session.get(url, timeout=self.timeout)
+            resp = self._session.get(url, timeout=self.timeout, headers=self._auth_headers() or None)
         except requests.RequestException as exc:
             raise ApiError(f"下载简历原件失败：{exc}", url=url) from exc
         if resp.status_code >= 400:
