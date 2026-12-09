@@ -13,6 +13,7 @@ from app.web.api_client import MatchApi
 from app.web.components import page, quality, section
 from app.web.config import PROJECT_ROOT, WebConfig
 from app.web.quality import quality_snapshot
+from app.web.progress import run_with_status, stage
 from app.web.display import (
     eval_metric_rows,
     eval_per_query_rows,
@@ -144,23 +145,36 @@ def render(api: MatchApi, config: WebConfig) -> None:
                 st.error(f"黄金集不存在：{dataset}")
             else:
                 st.session_state["eval_dataset"] = dataset
-                with st.spinner("正在运行 run_evaluation.py --live …"):
-                    code, log = _run_script(
-                        ["scripts/run_evaluation.py", "--dataset", dataset, "--live", "--k", str(k), "--limit", str(limit)],
-                        env_extra={"RUN_EVALUATION": "1"},
+                with st.status("运行 live 评测", expanded=True) as box:
+                    stage(box, "① 召回黄金集（真实 Qdrant + bge-m3）")
+                    code, log = run_with_status(
+                        box,
+                        lambda: _run_script(
+                            ["scripts/run_evaluation.py", "--dataset", dataset, "--live", "--k", str(k), "--limit", str(limit)],
+                            env_extra={"RUN_EVALUATION": "1"},
+                        ),
+                        label="② 正在跑 run_evaluation.py --live",
+                        tick=1.0,
                     )
-                st.session_state["eval_log"] = log
-                if code == 0:
-                    st.success("评测完成，产物已写入 eval/reports/")
-                else:
-                    st.error(f"评测失败（exit={code}）")
+                    st.session_state["eval_log"] = log
+                    if code == 0:
+                        stage(box, "③ 产物已写入 eval/reports/", done=True)
+                        box.update(label="评测完成", state="complete", expanded=False)
+                    else:
+                        box.update(label=f"评测失败（exit={code}）", state="error", expanded=True)
+                        st.error(f"评测失败（exit={code}）")
 
-                if code == 0 and with_metrics:
-                    with st.spinner("汇总精判指标 …"):
-                        mcode, mlog = _run_script(["scripts/live_metrics.py"], env_extra={})
-                    st.session_state["metrics_log"] = mlog
-                    if mcode != 0:
-                        st.warning(f"指标汇总失败（exit={mcode}）")
+                    if code == 0 and with_metrics:
+                        stage(box, "④ 汇总精判指标（live_metrics.py）")
+                        mcode, mlog = run_with_status(
+                            box,
+                            lambda: _run_script(["scripts/live_metrics.py"], env_extra={}),
+                            label="正在汇总精判指标",
+                            tick=1.0,
+                        )
+                        st.session_state["metrics_log"] = mlog
+                        if mcode != 0:
+                            st.warning(f"指标汇总失败（exit={mcode}）")
                 st.rerun()
 
         log = st.session_state.get("eval_log")

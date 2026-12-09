@@ -5,9 +5,11 @@ from __future__ import annotations
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.cache import invalidate as invalidate_cache
 from app.web.components import page, section
 from app.web.config import WebConfig
 from app.web.display import safe_json
+from app.web.progress import run_with_status, stage
 
 
 def render(api: MatchApi, config: WebConfig) -> None:
@@ -35,12 +37,25 @@ def render(api: MatchApi, config: WebConfig) -> None:
                 unsafe_allow_html=True,
             )
             if st.button("解析并入库", type="primary", disabled=not content):
-                with st.spinner(f"正在解析 {uploaded.name} …（真实模式会调用 1 次 LLM + 多路 embedding）"):
+                with st.status(f"解析并入库：{uploaded.name}", expanded=True) as status:
+                    stage(status, "① 上传 PDF → 文本抽取 + 契约校验")
+                    stage(status, "② 4 路向量化（bge-m3）→ 写入 candidates_v1")
+                    stage(status, "③ 原文切块 → 写入 chunks_v1（证据回查用）")
                     try:
-                        result = api.ingest_resume(uploaded.name, content)
+                        result = run_with_status(
+                            status,
+                            lambda: api.ingest_resume(uploaded.name, content),
+                            label="正在解析 + 向量化 + 入库",
+                        )
                         st.session_state["last_ingest"] = {"file": uploaded.name, "result": result}
-                        st.success(f"入库成功：{result.get('candidate_id')}")
+                        invalidate_cache()  # 人才库/岗位页缓存要看到这份新简历
+                        status.update(
+                            label=f"入库成功：{result.get('candidate_id')}",
+                            state="complete",
+                            expanded=False,
+                        )
                     except ApiError as exc:
+                        status.update(label="入库失败", state="error", expanded=True)
                         st.error(exc.user_text())
     with right:
         section("这一步产出了什么")

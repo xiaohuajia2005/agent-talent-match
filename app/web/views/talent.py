@@ -8,6 +8,9 @@ from __future__ import annotations
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.cache import invalidate as invalidate_cache
+from app.web.cache import talent as cached_talent
+from app.web.cache import talent_detail as cached_talent_detail
 from app.web.components import (
     alpha,
     chips,
@@ -20,6 +23,7 @@ from app.web.components import (
 )
 from app.web.config import WebConfig
 from app.web.display import short
+from app.web.progress import flash, show_flash
 
 RECOMMENDATION_TEXT = {
     "STRONG_MATCH": "强匹配",
@@ -117,7 +121,8 @@ def _render_note(api: MatchApi, candidate_id: str, note: dict) -> None:
             except ApiError as exc:
                 st.error(exc.user_text())
             else:
-                st.success("已保存")
+                invalidate_cache()  # 详情/列表缓存里还是旧备注
+                flash("talent", "备注已保存")
                 st.rerun()
     with right:
         if note.get("updated_at"):
@@ -127,31 +132,22 @@ def _render_note(api: MatchApi, candidate_id: str, note: dict) -> None:
 def _render_resume(api: MatchApi, candidate_id: str, resume: dict | None) -> None:
     if resume:
         st.caption(f'{resume.get("filename")} · {resume.get("size_bytes", 0) // 1024} KB')
-        try:
-            data = api.resume_bytes(candidate_id)
-        except ApiError as exc:
-            st.warning(exc.user_text())
+        browser_base = getattr(api, "public_base_url", None) or api.base_url
+        endpoint = f"{browser_base}/talent/{candidate_id}/resume"
+        object_key = resume.get("object_key") or ""
+
+        if object_key:
+            # 原件在对象存储：浏览器自己跟 302 去云端，服务端不再下载/转发 PDF 字节
+            # （这是上云后最重要的一条性能收益：省掉「云端→本机→浏览器」的中转带宽）
+            st.caption(f"原件在云端（{resume.get('storage_backend') or 's3'}）：由浏览器直连对象存储")
+            st.components.v1.iframe(endpoint, height=520)
+            st.link_button("下载原件（云端直链）", endpoint, width="stretch")
+            with st.expander("预览打不开？改用后端中转预览（会占用本机带宽）", expanded=False):
+                _render_inline_pdf(api, candidate_id, resume)
             return
-        shown = False
-        if hasattr(st, "pdf"):
-            try:
-                st.pdf(data, height=520)
-                shown = True
-            except Exception:  # noqa: BLE001 - 未装 streamlit-pdf 时退回 iframe 预览
-                shown = False
-        if not shown:
-            # 兜底：后端按 inline 返回 PDF，直接塞进 iframe，浏览器自带阅读器渲染。
-            # 用 public_base_url 而不是 base_url：iframe 是访客浏览器发的请求，
-            # 隧道 / 云端部署时服务端地址（127.0.0.1）在访客机器上不可达。
-            browser_base = getattr(api, "public_base_url", None) or api.base_url
-            st.components.v1.iframe(f"{browser_base}/talent/{candidate_id}/resume", height=520)
-        st.download_button(
-            "下载简历 PDF",
-            data,
-            file_name=resume.get("filename") or "resume.pdf",
-            mime="application/pdf",
-            width="stretch",
-        )
+
+        # 本地 BLOB 形态：后端直接吐字节，行为与改造前一致
+        _render_inline_pdf(api, candidate_id, resume)
         return
 
     st.info("这位候选人的原件还没入库（历史数据）。补传一次即可长期保存。")
@@ -162,8 +158,35 @@ def _render_resume(api: MatchApi, candidate_id: str, resume: dict | None) -> Non
         except ApiError as exc:
             st.error(exc.user_text())
         else:
-            st.success("原件已入库")
+            invalidate_cache()
+            flash("talent", "原件已入库")
             st.rerun()
+
+
+def _render_inline_pdf(api: MatchApi, candidate_id: str, resume: dict) -> None:
+    """后端中转预览：st.pdf 拿字节，未装组件时退回 iframe。"""
+    try:
+        data = api.resume_bytes(candidate_id)
+    except ApiError as exc:
+        st.warning(exc.user_text())
+        return
+    shown = False
+    if hasattr(st, "pdf"):
+        try:
+            st.pdf(data, height=520)
+            shown = True
+        except Exception:  # noqa: BLE001 - 未装 streamlit-pdf 时退回 iframe 预览
+            shown = False
+    if not shown:
+        browser_base = getattr(api, "public_base_url", None) or api.base_url
+        st.components.v1.iframe(f"{browser_base}/talent/{candidate_id}/resume", height=520)
+    st.download_button(
+        "下载简历 PDF",
+        data,
+        file_name=resume.get("filename") or "resume.pdf",
+        mime="application/pdf",
+        width="stretch",
+    )
 
 
 def _render_llm_review(detail: dict) -> None:
@@ -221,8 +244,10 @@ def _render_detail(api: MatchApi, candidate_id: str) -> None:
         st.session_state.pop("talent_cid", None)
         st.rerun()
 
+    show_flash("talent")
+
     try:
-        detail = api.talent_detail(candidate_id)
+        detail = cached_talent_detail(api.base_url, api.timeout, candidate_id)
     except ApiError as exc:
         st.error(exc.user_text())
         return
@@ -269,7 +294,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
         return
 
     try:
-        payload = api.talent()
+        payload = cached_talent(api.base_url, api.timeout)
     except ApiError as exc:
         st.error(exc.user_text())
         return

@@ -211,6 +211,18 @@ tests/          297 passed / 4 skipped（4 个为真实外部依赖集成测试�
 
 阿里云 OSS（原生签名）与 Cloudflare R2 / AWS S3 / MinIO（boto3）都走同一套 `S3_*` 配置，`STORAGE_BACKEND=auto` 会按 endpoint 自动选后端。建桶、密钥、CORS 策略、签名语义与排错表见 `docs/storage.md`。
 
+## 前端性能：缓存、阶段反馈、重绘（P8）
+
+演示层的四件事，都在 `app/web/`：
+
+- **只读接口缓存**（`app/web/cache.py`）：岗位/人才/报告/会话列表一律 `@st.cache_data`（60s；报告与会话 30s；健康探针 10s），键里带 `base_url`，写操作后 `invalidate()` 全清。点侧栏、切筛选不再每次重发 HTTP，岗位卡片也不再 N+1 查报告。
+- **阶段反馈**（`app/web/progress.py`）：`st.spinner` 全部换成 `st.status`，长任务丢线程池、每 0.4s 把真实已等秒数刷进标题。精判分三段：召回已就绪 → 正在请求 LLM 逐条精判 → 证据回查 + 打分 + 报告草稿。
+- **重绘审计**：28 处 `st.rerun()` 全在 `if 按钮:` 分支内，没有死循环；写操作改成「先失效缓存再重绘」，一次性提示改用 `flash()` 跨重绘保留。
+- **依赖**：`requirements.txt` 里没有 torch / transformers，bge-m3 走 Ollama HTTP；`IngestPipeline` 由 `get_pipeline()` 单例持有，不会每请求重建。
+- **原件预览**：云端形态下人才详情页直接用 iframe + 直链按钮打后端 302，服务端不再转发 PDF 字节。
+
+细节与验证方法见 `docs/frontend-performance.md`。
+
 ## Known Limitations
 
 - **P2-06 判定准确率缺黄金集**：Requirement Verdict Accuracy 目前无法计算，报告里显式写"数据未接入"。人工标注 ≥100 条判定黄金集落地后，该指标会自动从"未接入"变成真值——因为读的是产物文件，不是写死的字符串。
@@ -224,4 +236,4 @@ tests/          297 passed / 4 skipped（4 个为真实外部依赖集成测试�
 > 基于 FastAPI + Qdrant + LangGraph 的简历-JD 匹配系统：候选人 5 路 / 岗位 4 路命名向量分粒度召回，RRF 融合且硬过滤下推到向量库 Filter 层；LangGraph 有状态精判逐条产出 verdict，每条结论强制引用原文 chunk 与字符偏移；`evidence_verifier` 做 range→length→exact-match 三重复核，`verified=False` 的结论降级、不计分并打风险标记；Docker Compose 编排 Qdrant，集成测试与证据核验用例共 297 passed / 4 skipped，契约校验 0 ERROR / 0 WARN。
 ## 文档索引
 
-`docs/architecture.md`（分层与数据流）· `docs/api.md`（端点与错误码）· `docs/evidence-rules.md`（证据规则）· `docs/weights.md`（权重与打分）· `docs/observability.md`（追踪与日志）· `docs/adr/`（设计取舍）· `docs/release-checklist.md`（发布验收）· `docs/demo.md`（演示脚本）
+`docs/architecture.md`（分层与数据流）· `docs/api.md`（端点与错误码）· `docs/evidence-rules.md`（证据规则）· `docs/weights.md`（权重与打分）· `docs/observability.md`（追踪与日志）· `docs/storage.md`（简历原件上云）· `docs/frontend-performance.md`（前端缓存与阶段反馈）· `docs/adr/`（设计取舍）· `docs/release-checklist.md`（发布验收）· `docs/demo.md`（演示脚本）

@@ -5,6 +5,10 @@ from __future__ import annotations
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.cache import invalidate as invalidate_cache
+from app.web.cache import report as cached_report
+from app.web.cache import reports as cached_reports
+from app.web.cache import session as cached_session
 from app.web.components import (
     badge_html,
     chips,
@@ -187,19 +191,22 @@ def render(api: MatchApi, config: WebConfig) -> None:
         )
     with top[1]:
         if st.button("刷新结果", width="content"):
+            invalidate_cache()  # 手动刷新：先清缓存再拉，否则 30s 内还是旧会话
             if thread_id:
                 try:
-                    st.session_state["session"] = api.session(thread_id)
+                    st.session_state["session"] = cached_session(api.base_url, api.timeout, thread_id)
                 except ApiError as exc:
                     st.warning(exc.user_text())
             job_id = st.session_state.get("job_id")
             if job_id:
                 try:
-                    listing = api.reports(job_id, limit=5)
+                    listing = cached_reports(api.base_url, api.timeout, job_id, 5)
                     reports = listing.get("reports") or []
                     if reports:
                         st.session_state["report_id"] = reports[0]["report_id"]
-                        st.session_state["report"] = api.report(reports[0]["report_id"])
+                        st.session_state["report"] = cached_report(
+                            api.base_url, api.timeout, reports[0]["report_id"]
+                        )
                 except ApiError:
                     pass
             st.rerun()

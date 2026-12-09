@@ -21,6 +21,8 @@ langgraph-checkpoint-sqlite>=3.0,<4.0
 # streamlit：单页 Demo（app/web/app.py）
 # requests：Demo 的 HTTP 客户端（app/web/api_client.py、scripts/web_smoke.py）
 # streamlit[pdf] 额外装 PDF 预览组件（人才详情页内嵌简历原件）
+# 依赖瘦身说明（P8 审计）：没有 torch / transformers / sentence-transformers 依赖——
+# bge-m3 由 Ollama 提供 HTTP 接口，后端只发请求，不在本进程加载模型。
 streamlit[pdf]>=1.40,<2.0
 requests>=2.32,<3.0
 # P6.6 人才库（app/talent）：中文姓名取拼音首字母用于排序

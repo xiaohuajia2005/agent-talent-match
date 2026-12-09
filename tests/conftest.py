@@ -19,6 +19,18 @@ os.environ.setdefault("LANGGRAPH_CHECKPOINT_BACKEND", "memory")
 _TMP_DATA = Path(tempfile.mkdtemp(prefix="atm-pytest-"))
 os.environ.setdefault("SQLITE_PATH", str(_TMP_DATA / "app.sqlite"))
 os.environ.setdefault("REPORT_DB_PATH", str(_TMP_DATA / "app.sqlite"))
+# P8：本机 .env 里有真阿里云 OSS 凭证，pydantic-settings 会把 .env 读进来，
+# 导致单测真的往生产桶里传文件、走 302 去外网。这里统一压成空串（空串优先于 .env），
+# 让所有用例默认走「无对象存储」分支；要测云端形态的用例自己显式传 Settings 或打桩。
+for _key in (
+    "S3_ENDPOINT_URL",
+    "S3_ACCESS_KEY",
+    "S3_SECRET_KEY",
+    "S3_BUCKET_NAME",
+    "S3_PUBLIC_DOMAIN",
+    "STORAGE_BACKEND",
+):
+    os.environ.setdefault(_key, "")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

@@ -14,6 +14,10 @@ from datetime import datetime
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.cache import invalidate as invalidate_cache
+from app.web.cache import report as cached_report
+from app.web.cache import reports as cached_reports
+from app.web.cache import session as cached_session
 from app.web.components import (
     badge_html,
     chips,
@@ -40,6 +44,7 @@ from app.web.display import (
     verdict_label,
     verdict_rows,
 )
+from app.web.progress import run_with_status, stage
 
 STATUS_TONE = {
     "AWAITING_REVIEW": "warn",
@@ -146,7 +151,7 @@ def _has_verified_evidence(cand: dict) -> bool:
 # ---------------- 会话 / 报告 ----------------
 def _load_session(api: MatchApi, thread_id: str) -> dict | None:
     try:
-        payload = api.session(thread_id)
+        payload = cached_session(api.base_url, api.timeout, thread_id)
     except ApiError as exc:
         st.error(exc.user_text())
         return None
@@ -164,7 +169,7 @@ def _try_load_report(api: MatchApi, report_id: str | None) -> dict | None:
     if not report_id:
         return None
     try:
-        report = api.report(report_id)
+        report = cached_report(api.base_url, api.timeout, report_id)
         st.session_state["report"] = report
         return report
     except ApiError as exc:
@@ -248,9 +253,16 @@ def _render_review_actions(api: MatchApi, session_payload: dict) -> None:
         redo = st.button("打回重评", disabled=not can_decide, width="stretch")
 
     if approve:
-        with st.spinner("定稿并生成正式报告 …"):
+        with st.status("定稿并生成正式报告", expanded=True) as status:
+            stage(status, "① 写入审批留痕（approve）")
             try:
-                api.review(thread_id, "approve", feedback or None)
+                run_with_status(
+                    status,
+                    lambda: api.review(thread_id, "approve", feedback or None),
+                    label="② 正在定稿 + 构建正式报告",
+                )
+                invalidate_cache()  # 会话状态、报告列表都变了
+                stage(status, "③ 刷新会话与正式报告")
                 refreshed = api.session(thread_id)
                 st.session_state["session"] = refreshed
                 report_id = refreshed.get("report_id")
@@ -258,8 +270,13 @@ def _render_review_actions(api: MatchApi, session_payload: dict) -> None:
                 if report_id:
                     st.session_state["report"] = api.report(report_id)
                 _log_review("APPROVE", feedback, thread_id=thread_id, report_id=report_id)
-                st.success(f"已定稿：{report_id or '（报告生成中）'}")
+                status.update(
+                    label=f"已定稿：{report_id or '（报告生成中）'}",
+                    state="complete",
+                    expanded=False,
+                )
             except ApiError as exc:
+                status.update(label="定稿失败", state="error", expanded=True)
                 st.error(exc.user_text())
         st.rerun()
 
@@ -278,13 +295,21 @@ def _render_review_actions(api: MatchApi, session_payload: dict) -> None:
         if not feedback.strip():
             st.warning("打回重评需要填写具体反馈，否则后端会返回 422。")
         else:
-            with st.spinner("带反馈重评中 …"):
+            with st.status("带反馈重评", expanded=True) as status:
+                stage(status, "① 提交反馈（re_evaluate），沿用同一会话与 checkpoint")
                 try:
-                    api.review(thread_id, "re_evaluate", feedback)
+                    run_with_status(
+                        status,
+                        lambda: api.review(thread_id, "re_evaluate", feedback),
+                        label="② 正在带反馈重跑精判",
+                    )
+                    invalidate_cache()
+                    stage(status, "③ 刷新草稿", done=True)
                     st.session_state["session"] = api.session(thread_id)
                     _log_review("RE_EVALUATE", feedback, thread_id=thread_id, report_id=None)
-                    st.success("已重评，草稿已刷新。")
+                    status.update(label="已重评，草稿已刷新", state="complete", expanded=False)
                 except ApiError as exc:
+                    status.update(label="重评失败", state="error", expanded=True)
                     st.error(exc.user_text())
             st.rerun()
 
@@ -399,7 +424,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
         job_id = st.session_state.get("job_id")
         if col_b.button("按岗位查最近报告") and job_id:
             try:
-                listing = api.reports(job_id, limit=5)
+                listing = cached_reports(api.base_url, api.timeout, job_id, 5)
                 reports = listing.get("reports") or []
                 if reports:
                     st.session_state["report_id"] = reports[0]["report_id"]

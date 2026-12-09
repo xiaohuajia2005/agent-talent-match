@@ -8,6 +8,9 @@ from __future__ import annotations
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.cache import health as cached_health
+from app.web.cache import ollama as cached_ollama
+from app.web.cache import qdrant as cached_qdrant
 from app.web.components import chips, kpis, page_head, panel_html, section
 from app.web.config import WebConfig
 
@@ -34,13 +37,13 @@ def render(api: MatchApi, config: WebConfig) -> None:
     section("链路状态")
     health = None
     try:
-        health = api.healthz()
+        health = cached_health(api.base_url)
     except ApiError as exc:
         st.error(exc.user_text())
 
     lines = [_status_line(bool(health), "FastAPI" + (f" · v{health.get('version')}" if health else ""), "" if health else "离线")]
     try:
-        summary = api.qdrant_summary()
+        summary = cached_qdrant(api.base_url)
         collections = summary.get("collections") or {}
         lines.append(_status_line(True, "Qdrant", f"{len(collections)} 个集合"))
     except ApiError as exc:
@@ -48,7 +51,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
         collections = []
 
     try:
-        ollama = api.ollama_status()
+        ollama = cached_ollama(api.base_url)
         model = ollama.get("model") or config.embedding_model or "bge-m3"
         installed = "已安装" if ollama.get("installed") else "未安装"
         lines.append(_status_line(bool(ollama.get("ok")), "Ollama / Embedding", f"{model} · {installed}"))

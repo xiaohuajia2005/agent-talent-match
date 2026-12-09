@@ -7,6 +7,9 @@ import re
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.cache import job as cached_job
+from app.web.cache import jobs as cached_jobs
+from app.web.cache import reports as cached_reports
 from app.web.components import chips, esc, job_card, kpis, page_head, panel_html
 from app.web.config import WebConfig
 
@@ -44,8 +47,9 @@ def _salary_text(text: str) -> str:
 
 
 def _report_count(api: MatchApi, job_id: str) -> int | None:
+    """每个岗位的报告数（60s 缓存，避免列表页 rerun 时的 N+1 请求）。"""
     try:
-        listing = api.reports(job_id, limit=100)
+        listing = cached_reports(api.base_url, api.timeout, job_id, 100)
     except ApiError:
         return None
     return len(listing.get("reports") or [])
@@ -53,7 +57,7 @@ def _report_count(api: MatchApi, job_id: str) -> int | None:
 
 def _render_list(api: MatchApi) -> None:
     try:
-        payload = api.jobs()
+        payload = cached_jobs(api.base_url, api.timeout)
     except ApiError as exc:
         st.error(exc.user_text())
         return
@@ -114,7 +118,7 @@ def _render_detail(api: MatchApi, job_id: str) -> None:
         st.rerun()
 
     try:
-        payload = api.job(job_id)
+        payload = cached_job(api.base_url, api.timeout, job_id)
     except ApiError as exc:
         st.error(exc.user_text())
         return

@@ -7,9 +7,14 @@ import time
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.cache import health as cached_health
+from app.web.cache import invalidate_probes
+from app.web.cache import ollama as cached_ollama
+from app.web.cache import qdrant as cached_qdrant
 from app.web.components import chips, page, section, status_card
 from app.web.config import WebConfig
 from app.web.display import safe_json
+from app.web.progress import flash, run_with_status, show_flash, stage
 
 
 def _collection_summary(summary: dict) -> str:
@@ -61,14 +66,17 @@ def render(api: MatchApi, config: WebConfig) -> None:
     if st.button("重新检测", type="primary", width="content"):
         for key in ("embed_probe", "llm_probe"):
             st.session_state.pop(key, None)
+        invalidate_probes()  # 只让探针重新发请求，不动其他缓存
         st.rerun()
+
+    show_flash("home")
 
     health: dict | None = None
     c1, c2, c3, c4 = st.columns(4)
 
     with c1:
         try:
-            health = api.healthz()
+            health = cached_health(api.base_url)
             status_card(
                 "FastAPI",
                 "业务接口服务",
@@ -80,7 +88,7 @@ def render(api: MatchApi, config: WebConfig) -> None:
 
     with c2:
         try:
-            summary = api.qdrant_summary()
+            summary = cached_qdrant(api.base_url)
             status_card("Qdrant", "向量库，存放简历、岗位片段", True, [_collection_summary(summary)])
         except ApiError:
             status_card("Qdrant", "向量库，存放简历、岗位片段", False, ["向量库不可用"])
@@ -88,8 +96,8 @@ def render(api: MatchApi, config: WebConfig) -> None:
     with c3:
         probe = st.session_state.get("embed_probe")
         try:
-            status = api.ollama_status()
-            installed = bool(status.get("installed"))
+            ollama_payload = cached_ollama(api.base_url)
+            installed = bool(ollama_payload.get("installed"))
             lines = ["bge-m3 已就绪" if installed else "bge-m3 未找到"]
             if probe:
                 lines.append(f"自检通过 · {probe.get('dims')} 维 / {probe.get('elapsed')}s")
@@ -113,11 +121,18 @@ def render(api: MatchApi, config: WebConfig) -> None:
     b1, b2 = st.columns(2)
     with b1:
         if st.button("Embedding 自检", width="content"):
-            with st.spinner("调用 bge-m3 …"):
+            with st.status("Embedding 自检", expanded=True) as box:
+                stage(box, "① Ollama /v1/embeddings 最小请求")
                 try:
-                    st.session_state["embed_probe"] = api.embedding_probe()
-                    st.success("Embedding 可用（1024 维）")
+                    probe_payload = run_with_status(
+                        box, api.embedding_probe, label="② 正在调用 bge-m3（首次加载约 10s）"
+                    )
+                    st.session_state["embed_probe"] = probe_payload
+                    stage(box, f"③ 维度 {probe_payload.get('dims')} / 耗时 {probe_payload.get('elapsed')}s", done=True)
+                    box.update(label="Embedding 可用（1024 维）", state="complete", expanded=False)
+                    flash("home", "Embedding 自检通过")
                 except ApiError as exc:
+                    box.update(label="Embedding 自检失败", state="error", expanded=True)
                     st.error(exc.user_text())
             st.rerun()
     with b2:
@@ -128,17 +143,25 @@ def render(api: MatchApi, config: WebConfig) -> None:
                 "要求：3 年以上 Python 经验，熟悉 FastAPI 与向量检索。\n"
                 "地点：合肥"
             )
-            with st.spinner("让 LLM 解析一段极短 JD …"):
+            with st.status("LLM 自检", expanded=True) as box:
+                stage(box, "① 提交一段极短 JD 给真实 LLM")
                 started = time.perf_counter()
                 try:
-                    parsed = api.parse_job(demo_text, job_id="job-web-probe")
+                    parsed = run_with_status(
+                        box,
+                        lambda: api.parse_job(demo_text, job_id="job-web-probe"),
+                        label="② 正在请求 LLM 解析",
+                    )
                     job = parsed.get("job") or {}
                     st.session_state["llm_probe"] = {
                         "elapsed": round(time.perf_counter() - started, 2),
                         "requirements": len(job.get("requirements") or []),
                     }
-                    st.success("LLM 可用")
+                    stage(box, f"③ 解析出 {len(job.get('requirements') or [])} 条要求", done=True)
+                    box.update(label="LLM 可用", state="complete", expanded=False)
+                    flash("home", "LLM 自检通过")
                 except ApiError as exc:
+                    box.update(label="LLM 自检失败", state="error", expanded=True)
                     st.error(exc.user_text())
             st.rerun()
 

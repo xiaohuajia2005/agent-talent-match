@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from app.web.api_client import ApiError, MatchApi
+from app.web.cache import invalidate as invalidate_cache
 from app.web.components import chips_html, empty_state, kpis, page_head, section
 from app.web.config import WebConfig
 from app.web.display import recall_filter_line, safe_json, short
@@ -18,6 +19,7 @@ from app.web.library import (
     filter_profiles,
     profile_rows,
 )
+from app.web.progress import run_with_status, stage
 
 DEMO_JD = """公司：杭州知衡数据科技有限公司
 岗位：高级后端工程师（AI 应用方向）
@@ -161,25 +163,36 @@ def render(api: MatchApi, config: WebConfig) -> None:
 
     if parse_clicked or ingest_clicked:
         resolved_id = job_id_input.strip() or f"job-web-{uuid.uuid4().hex[:8]}"
-        with st.spinner("LLM 解析 JD …（约 10–40s）"):
+        job = None
+        with st.status("解析 JD", expanded=True) as status:
+            stage(status, "① 提交 JD 原文 → 后端结构化（含契约校验）")
             try:
-                parsed = api.parse_job(job_text, job_id=resolved_id)
+                parsed = run_with_status(
+                    status,
+                    lambda: api.parse_job(job_text, job_id=resolved_id),
+                    label="② 正在请求 LLM 解析 JD",
+                )
                 job = parsed.get("job") or {}
                 st.session_state["parsed_job"] = job
                 st.session_state["job_id"] = job.get("job_id") or resolved_id
                 st.session_state.pop("recall", None)
-                st.success(f"解析完成：{st.session_state['job_id']}")
+                stage(status, f"③ 结构化完成：{len(job.get('requirements') or [])} 条要求", done=True)
+                status.update(label=f"解析完成：{st.session_state['job_id']}", state="complete", expanded=False)
             except ApiError as exc:
+                status.update(label="解析失败", state="error", expanded=True)
                 st.error(exc.user_text())
-                job = None
 
         if ingest_clicked and job:
-            with st.spinner("写入岗位库 …"):
+            with st.status("写入岗位库", expanded=True) as status:
+                stage(status, "① 岗位结构化结果写 Qdrant（jobs_v1）")
                 try:
-                    result = api.ingest_job(job)
+                    result = run_with_status(status, lambda: api.ingest_job(job), label="② 正在写入向量库")
                     st.session_state["job_ingest"] = result
-                    st.success(f"已入库：{result.get('job_id')}（{result.get('chunks_indexed')} 个原文块）")
+                    stage(status, f"③ 已入库：{result.get('chunks_indexed')} 个原文块", done=True)
+                    status.update(label=f"已入库：{result.get('job_id')}", state="complete", expanded=False)
+                    invalidate_cache()  # 岗位列表要看到新岗位
                 except ApiError as exc:
+                    status.update(label="入库失败", state="error", expanded=True)
                     st.error(exc.user_text())
 
     job = st.session_state.get("parsed_job")
@@ -200,16 +213,25 @@ def render(api: MatchApi, config: WebConfig) -> None:
         if not job:
             st.warning("先点「解析 JD」，检索需要结构化岗位。")
         else:
-            with st.spinner("多路召回 + RRF 融合 …"):
+            with st.status("多路召回", expanded=True) as status:
+                stage(status, "① JD → 4 路查询向量（bge-m3）")
+                stage(status, "② Qdrant 硬过滤 + 多路召回 + RRF 融合")
                 try:
-                    recall = api.recall(job=job, job_id=st.session_state.get("job_id"), limit=limit)
+                    recall = run_with_status(
+                        status,
+                        lambda: api.recall(job=job, job_id=st.session_state.get("job_id"), limit=limit),
+                        label="③ 正在多路召回 + 融合排序",
+                    )
                     st.session_state["recall"] = recall
-                    st.session_state.pop("thread_id", None)
-                    st.session_state.pop("report_id", None)
-                    st.session_state.pop("session", None)
-                    st.session_state.pop("report", None)
-                    st.success(f"召回到 {len(recall.get('candidates') or [])} 位候选人")
+                    for stale in ("thread_id", "report_id", "session", "report"):
+                        st.session_state.pop(stale, None)
+                    status.update(
+                        label=f"召回到 {len(recall.get('candidates') or [])} 位候选人",
+                        state="complete",
+                        expanded=False,
+                    )
                 except ApiError as exc:
+                    status.update(label="召回失败", state="error", expanded=True)
                     st.error(exc.user_text())
 
     # ---------------- 召回结果摘要 ----------------
@@ -238,18 +260,31 @@ def render(api: MatchApi, config: WebConfig) -> None:
                 st.session_state["page"] = "候选结果列表"
                 st.rerun()
             if analyze.button("召回 + 精判（真实 LLM）", width="stretch"):
-                with st.spinner("逐条判定 + 证据回查 …（每个候选人约 5–15s）"):
+                with st.status("召回 + 精判（真实 LLM）", expanded=True) as status:
+                    stage(
+                        status,
+                        f"① 多路召回：已就绪（{len(recall.get('candidates') or [])} 位候选）",
+                        done=True,
+                    )
+                    stage(status, f"② 正在请求 LLM 逐条精判（前 {eval_top_n} 位 · 每位约 5–15s）")
                     try:
-                        session_payload = api.analyze(
-                            st.session_state["job_id"],
-                            job=st.session_state["parsed_job"],
-                            limit=limit,
-                            eval_top_n=eval_top_n,
+                        session_payload = run_with_status(
+                            status,
+                            lambda: api.analyze(
+                                st.session_state["job_id"],
+                                job=st.session_state["parsed_job"],
+                                limit=limit,
+                                eval_top_n=eval_top_n,
+                            ),
+                            label="② 正在请求 LLM 逐条精判",
                         )
-                        st.session_state["thread_id"] = session_payload.get("thread_id")
-                        st.session_state["session"] = session_payload
-                        st.session_state["page"] = "匹配报告与人工审批"
                     except ApiError as exc:
+                        status.update(label="精判失败", state="error", expanded=True)
                         st.error(exc.user_text())
                         st.stop()
+                    stage(status, "③ 证据回查 + 加权打分 + 生成报告草稿", done=True)
+                    status.update(label="精判完成，已生成会话", state="complete", expanded=False)
+                    st.session_state["thread_id"] = session_payload.get("thread_id")
+                    st.session_state["session"] = session_payload
+                    st.session_state["page"] = "匹配报告与人工审批"
                 st.rerun()
