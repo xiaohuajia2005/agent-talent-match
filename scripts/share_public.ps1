@@ -3,7 +3,11 @@
 #   .\scripts\share_public.ps1            # 起隧道 + 需要时拉起前端，最后打印 https 演示链接
 #   .\scripts\share_public.ps1 -FrontPort 8502 -ApiPort 8080
 #   .\scripts\share_public.ps1 -LocalOnly # 只暴露前端（后端已另有公网地址）
+#   .\scripts\share_public.ps1 -Protocol quic   # 默认 http2，UDP 没被封时可换 quic
 #   .\scripts\share_public.ps1 -Stop      # 关掉上次起的隧道 / 前端
+#
+# 协议为什么默认 http2：国内不少网络封 UDP 7844，QUIC 握手会一直停在
+# 「Requesting new quick Tunnel」拿不到域名；走 TCP 的 http2 反而秒出。
 #
 # 为什么是两条隧道：
 #   Streamlit 进程（服务端）调 FastAPI，浏览器里只有简历 PDF 的 iframe 会直接打后端。
@@ -16,6 +20,8 @@
 param(
     [int]$FrontPort = 8502,
     [int]$ApiPort = 8080,
+    [ValidateSet("http2", "quic", "auto")]
+    [string]$Protocol = "http2",
     [switch]$LocalOnly,
     [switch]$Stop,
     [switch]$NoStartWeb
@@ -64,15 +70,23 @@ if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path 
 function Start-Tunnel {
     param([string]$Target, [string]$Name)
 
-    $logPath = Join-Path $logDir "$Name.log"
-    if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force }
+    # 用 tunnel- 前缀，别和 Streamlit 自己的 web.log 撞名（撞了会锁文件起不来）
+    $logPath = Join-Path $logDir "tunnel-$Name.log"
+    $errPath = Join-Path $logDir "tunnel-$Name.err.log"
+    foreach ($f in @($logPath, $errPath)) {
+        if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
 
-    $proc = Start-Process -FilePath $cloudflared `
-        -ArgumentList @("tunnel", "--url", $Target, "--no-autoupdate", "--loglevel", "info", "--logfile", $logPath) `
-        -PassThru -WindowStyle Hidden
+    $argList = @("tunnel", "--url", $Target, "--no-autoupdate", "--loglevel", "info", "--logfile", $logPath)
+    if ($Protocol -ne "auto") { $argList += @("--protocol", $Protocol) }
+
+    # 429 这类错误只走 stderr，不进 --logfile，所以两路都要收
+    $proc = Start-Process -FilePath $cloudflared -ArgumentList $argList `
+        -PassThru -WindowStyle Hidden `
+        -RedirectStandardError $errPath -RedirectStandardOutput (Join-Path $logDir "tunnel-$Name.out.log")
 
     $pattern = "https://[a-z0-9-]+\.trycloudflare\.com"
-    for ($i = 0; $i -lt 80; $i++) {
+    for ($i = 0; $i -lt 120; $i++) {
         Start-Sleep -Milliseconds 500
         if (Test-Path -LiteralPath $logPath) {
             $hit = Select-String -LiteralPath $logPath -Pattern $pattern -AllMatches -ErrorAction SilentlyContinue |
@@ -84,8 +98,36 @@ function Start-Tunnel {
         if ($proc.HasExited) { break }
     }
     Write-Host "隧道 $Name 没拿到地址，日志：$logPath" -ForegroundColor Red
-    if (Test-Path -LiteralPath $logPath) { Get-Content -LiteralPath $logPath -Tail 15 | Write-Host }
+    $tail = @()
+    foreach ($f in @($logPath, $errPath)) {
+        if (Test-Path -LiteralPath $f) { $tail += Get-Content -LiteralPath $f -Tail 15 }
+    }
+    $tail | Write-Host
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+
+    # 免注册 quick tunnel 是按出口 IP 限流的：短时间反复起会拿到 429，
+    # 报错原文是「quick tunnel provisioning failed with status 429」，等一会儿就能恢复
+    $limited = ($tail -join " ") -match "429"
+    return @{ Error = if ($limited) { "429" } else { "fail" } }
+}
+
+function Start-TunnelWithRetry {
+    param([string]$Target, [string]$Name, [int]$Attempts = 4)
+
+    for ($n = 1; $n -le $Attempts; $n++) {
+        $result = Start-Tunnel -Target $Target -Name $Name
+        if ($result -and $result.Url) { return $result }
+        if ($result -and $result.Error -eq "429" -and $n -lt $Attempts) {
+            $wait = 30 * $n
+            Write-Host "  Cloudflare 限流（429）：quick tunnel 按出口 IP 限速，等 $wait 秒重试（第 $n/$Attempts 次）" -ForegroundColor Yellow
+            Start-Sleep -Seconds $wait
+            continue
+        }
+        if ($result -and $result.Error -eq "429") {
+            Write-Host "  连续被限流，别连着试了：等 10 分钟再跑本脚本，或改用命名隧道（需 Cloudflare 账号）" -ForegroundColor Red
+        }
+        return $null
+    }
     return $null
 }
 
@@ -109,7 +151,7 @@ $records = @()
 $backendUrl = $env:ATM_API_BASE_URL
 if (-not $LocalOnly) {
     Write-Host "起后端隧道 → http://localhost:$ApiPort" -ForegroundColor Cyan
-    $backend = Start-Tunnel -Target "http://localhost:$ApiPort" -Name "api"
+    $backend = Start-TunnelWithRetry -Target "http://localhost:$ApiPort" -Name "api"
     if (-not $backend) { exit 1 }
     $backendUrl = $backend.Url
     $records += "api=$($backend.Proc.Id)"
@@ -134,11 +176,11 @@ if (-not $NoStartWeb) {
             exit 1
         }
         $env:PYTHONPATH = $root
-        $webLog = Join-Path $logDir "web.log"
+        $webLog = Join-Path $logDir "web-app.log"
         $webProc = Start-Process -FilePath $python `
             -ArgumentList @("-m", "streamlit", "run", "app/web/app.py", "--server.port", "$FrontPort", "--server.address", "0.0.0.0", "--server.headless", "true") `
             -WorkingDirectory $root -PassThru -WindowStyle Hidden `
-            -RedirectStandardOutput (Join-Path $logDir "web.out.log") -RedirectStandardError $webLog
+            -RedirectStandardOutput (Join-Path $logDir "web-app.out.log") -RedirectStandardError $webLog
         $webPid = $webProc.Id
         $records += "web=$webPid"
         Write-Host "拉起前端（pid=$webPid，日志 $webLog）" -ForegroundColor Cyan
@@ -151,7 +193,7 @@ if (-not $NoStartWeb) {
 
 # ---------- 前端隧道 ----------
 Write-Host "起前端隧道 → http://localhost:$FrontPort" -ForegroundColor Cyan
-$front = Start-Tunnel -Target "http://localhost:$FrontPort" -Name "web"
+$front = Start-TunnelWithRetry -Target "http://localhost:$FrontPort" -Name "web"
 if (-not $front) { exit 1 }
 $records += "web-tunnel=$($front.Proc.Id)"
 

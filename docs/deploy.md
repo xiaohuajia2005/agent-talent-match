@@ -76,21 +76,27 @@ macOS / Linux：`brew install cloudflared`，或 Debian 系
 ```powershell
 .\scripts\share_public.ps1 -Stop        # 收工：结束上次起的隧道与前端
 .\scripts\share_public.ps1 -LocalOnly   # 后端已有公网地址，只暴露前端
+.\scripts\share_public.ps1 -Protocol quic   # 默认 http2；UDP 没被封时可换回 quic
 ```
 
-macOS / Linux / WSL 用同构脚本：`./scripts/share_public.sh`（`--stop` / `--local-only` 同名参数）。
+macOS / Linux / WSL 用同构脚本：`./scripts/share_public.sh`（`--stop` / `--local-only` / `--protocol` 同名参数）。
 
 ### 4.3 只用一条命令的时候
 
 只要前端、不介意简历 PDF 预览可能打不开，最省事的还是原始命令：
 
 ```powershell
-cloudflared tunnel --url http://localhost:8502
+cloudflared tunnel --url http://localhost:8502 --protocol http2
 ```
 
-终端里会出现 `https://xxx.trycloudflare.com`，直接复制给面试官即可。
+终端里会出现 `https://xxx.trycloudflare.com`，直接复制给面试官即可。加 `--protocol http2` 是因为国内不少网络封 UDP 7844，默认 QUIC 会一直卡在「Requesting new quick Tunnel」，走 TCP 反而秒出。
 
-### 4.4 这套方案的边界（提前知道，别现场翻车）
+### 4.4 关于 429（实测踩过）
+
+免注册 quick tunnel 按**出口 IP** 限流：短时间内反复起隧道（调试时很容易），会直接返回
+`quick tunnel provisioning failed with status 429`，然后进程退出、日志里连域名都没有。两条脚本都做了退避（30s / 60s / 90s 重试三次）。仍然失败就只有两条路：等 10 分钟再试，或者用有账号的命名隧道（`cloudflared tunnel login` + `cloudflared tunnel create`）。
+
+### 4.5 这套方案的边界（提前知道，别现场翻车）
 
 - **链接是临时的**：进程结束、电脑休眠、断网就 404，重新跑会换一个新域名。
 - **电脑必须开着**：Quick Tunnel 只做转发，不托管服务；合上盖子（睡眠）就等于下线。
@@ -156,7 +162,9 @@ MOCK_EMBEDDING=false
 | --- | --- | --- |
 | 手机打开一片白 / 一直转圈 | 防火墙拦了 8502，或仍监听 127.0.0.1 | 加防火墙规则；确认启动日志里是 `0.0.0.0:8502` |
 | 页面能开但岗位、人才库报错 | 前端连不到后端（`ATM_API_BASE_URL` 写错 / 后端没起） | 浏览器开 `<API 地址>/healthz` 应回 200；本地先 `uvicorn --host 0.0.0.0` |
-| 隧道链接 502 | 隧道起了但 8502 没起，或前端刚启动 | 等 3–5 秒刷新；看 `%TEMP%\atm-tunnel\web.log` |
+| 隧道链接 502 | 隧道起了但 8502 没起，或前端刚启动 | 等 3–5 秒刷新；看 `%TEMP%\atm-tunnel\tunnel-web.log` |
+| 隧道日志只剩「Requesting new quick Tunnel」就退出 | 出口 IP 被 quick tunnel 限流（429），或 UDP 被墙 | 脚本默认 `--protocol http2` 且自动退避重试；仍不行等 10 分钟，或改用命名隧道 |
+| `cloudflared.exe` 报「不是有效的应用程序」 | 下载被截断（正常 55MB 左右，截断的只有几百 KB） | 重新下载 `cloudflared-windows-amd64.exe` 覆盖同名文件，`cloudflared --version` 能出版本号才算装好 |
 | 简历 PDF 区域空白 | iframe 用的是服务端地址（访客打不开） | 设 `ATM_PUBLIC_API_BASE_URL` 为公网后端地址后重启前端 |
 | 点侧栏跳不动 / 开新标签 | 老版本 `st.markdown` 链接被强制 `target=_blank` | 本仓库已改 `st.button` 导航，确认拉的是最新代码 |
 | Cloud 上一直 Building | 依赖安装超时 | 重试一次；仍失败就在 Advanced settings 固定 Python 3.11 |

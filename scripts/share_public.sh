@@ -19,6 +19,7 @@ set -euo pipefail
 
 FRONT_PORT=8502
 API_PORT=8080
+PROTOCOL=http2          # 国内不少网络封 UDP 7844，QUIC 会拿不到域名；走 TCP 的 http2 更稳
 LOCAL_ONLY=0
 DO_STOP=0
 NO_START_WEB=0
@@ -27,6 +28,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     -p|--port) FRONT_PORT="$2"; shift 2 ;;
     -a|--api-port) API_PORT="$2"; shift 2 ;;
+    --protocol) PROTOCOL="$2"; shift 2 ;;
     --local-only) LOCAL_ONLY=1; shift ;;
     --no-start-web) NO_START_WEB=1; shift ;;
     --stop) DO_STOP=1; shift ;;
@@ -78,13 +80,13 @@ port_busy() {
   return 1
 }
 
-start_tunnel() {  # $1=target $2=name -> 打印 url
+_start_tunnel_once() {  # $1=target $2=name -> 打印 pid:url
   local target="$1" name="$2" log="$LOG_DIR/$name.log"
   : > "$log"
-  cloudflared tunnel --url "$target" --no-autoupdate --loglevel info --logfile "$log" \
-    >/dev/null 2>&1 &
+  cloudflared tunnel --url "$target" --no-autoupdate --protocol "$PROTOCOL" \
+    --loglevel info --logfile "$log" >/dev/null 2>&1 &
   local pid=$!
-  for _ in $(seq 1 80); do
+  for _ in $(seq 1 120); do
     sleep 0.5
     local url
     url=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$log" 2>/dev/null | head -n1 || true)
@@ -97,6 +99,25 @@ start_tunnel() {  # $1=target $2=name -> 打印 url
   echo "隧道 $name 没拿到地址，日志：$log" >&2
   tail -n 15 "$log" >&2 || true
   kill "$pid" 2>/dev/null || true
+  return 1
+}
+
+start_tunnel() {  # 带 429 退避：quick tunnel 按出口 IP 限流，短时间连开会拿到 429
+  local target="$1" name="$2" attempt res wait
+  for attempt in 1 2 3; do
+    if res=$(_start_tunnel_once "$target" "$name"); then
+      echo "$res"
+      return 0
+    fi
+    if grep -q "429" "$LOG_DIR/$name.log" 2>/dev/null && [[ "$attempt" -lt 3 ]]; then
+      wait=$((30 * attempt))
+      echo "  Cloudflare 限流（429）：等 ${wait}s 重试（第 $attempt/3 次）" >&2
+      sleep "$wait"
+      continue
+    fi
+    [[ "$attempt" -ge 3 ]] && echo "  连续被限流：等 10 分钟再跑，或改用命名隧道（需 Cloudflare 账号）" >&2
+    return 1
+  done
   return 1
 }
 
