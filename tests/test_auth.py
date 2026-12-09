@@ -1,17 +1,21 @@
 """P7 鉴权与账号管理：登录、邀请码注册、越权拦截、停用即时生效。
 
-约定：默认管理员 admin / ***REMOVED*** 由 conftest 在测试账号库里建好；
+约定：默认管理员 admin / 测试口令（conftest 注入的 AUTH_ADMIN_PASSWORD）由 conftest 在测试账号库里建好；
 每个用例用 uuid 后缀造自己的用户名，互不干扰。
 """
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+
+# 测试口令由 conftest 注入（app.config 已不再提供任何默认口令）
+ADMIN_PASSWORD = os.environ["AUTH_ADMIN_PASSWORD"]
 
 
 def _name(prefix: str) -> str:
@@ -65,7 +69,7 @@ def test_garbage_token_is_rejected(anon_client: TestClient) -> None:
 
 # ---------------------------------------------------------------- 登录
 def test_login_success_returns_token(anon_client: TestClient) -> None:
-    resp = _login(anon_client, "admin", "***REMOVED***")
+    resp = _login(anon_client, "admin", ADMIN_PASSWORD)
     assert resp.status_code == 200
     body = resp.json()
     assert body["token_type"] == "bearer"

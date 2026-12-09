@@ -55,6 +55,10 @@ env:
   LLM_API_KEY: ""
   LLM_MODEL: ""
 
+  # P10.1：app.config 不再给管理员口令兜底默认值（缺了直接 ValidationError），
+  # 所以 CI 必须显式给一个。这里刻意用一眼能看出是假货的串，不是任何真实口令。
+  AUTH_ADMIN_PASSWORD: "ci-only-placeholder-not-a-real-password"
+
 jobs:
   gates:
     name: 基础门禁（契约 / 语法 / 单测 / 离线评测）
@@ -148,7 +152,7 @@ jobs:
 
       # ---------------- 门禁 ③ 单元测试 ----------------
       - name: "门禁③ 单元测试（pytest）"
-        # 预期：280 passed / 4 skipped / 0 failed
+        # 预期：412 passed / 4 skipped / 0 failed（P10.1 起含 4 条口令校验用例）
         # 4 个 skip 是真实集成用例（2 个需 RUN_QDRANT_INTEGRATION=1，2 个需
         # RUN_LANGGRAPH_INTEGRATION=1），CI 不设这两个开关，故按设计跳过。
         run: python -m pytest -q

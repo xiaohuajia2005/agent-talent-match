@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import pytest
@@ -14,6 +15,8 @@ from app.web.api_client import ApiError, MatchApi
 from app.web.config import WebConfig
 
 BASE = "http://127.0.0.1:8080"
+# 测试口令由 conftest 注入（app.config 已不再提供默认口令）
+ADMIN_PASSWORD = os.environ["AUTH_ADMIN_PASSWORD"]
 
 
 class FakeResponse:
@@ -92,11 +95,11 @@ def test_login_stores_token_for_following_requests() -> None:
     session = FakeSession([FakeResponse(200, payload)])
     api = _api(session)
 
-    body = api.login("admin", "***REMOVED***")
+    body = api.login("admin", ADMIN_PASSWORD)
     api.me()
 
     assert body["user"]["role"] == "admin"
-    assert session.calls[0]["kwargs"]["json"] == {"username": "admin", "password": "***REMOVED***"}
+    assert session.calls[0]["kwargs"]["json"] == {"username": "admin", "password": ADMIN_PASSWORD}
     assert session.calls[1]["kwargs"]["headers"]["Authorization"] == "Bearer tok-login"
 
 
@@ -104,7 +107,7 @@ def test_login_without_access_token_raises() -> None:
     session = FakeSession([FakeResponse(200, {"user": {}})])
 
     with pytest.raises(ApiError):
-        _api(session).login("admin", "***REMOVED***")
+        _api(session).login("admin", ADMIN_PASSWORD)
 
 
 def test_register_posts_invite_code_without_auth_header() -> None:

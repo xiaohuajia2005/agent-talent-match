@@ -68,6 +68,15 @@ flowchart TD
 
 ## 快速开始（Quick Start）
 
+**⓪ 先给一个管理员口令（P10.1 起没有任何默认值）**
+
+```bash
+cp .env.example .env                                   # 模板里 AUTH_ADMIN_PASSWORD 是占位符，必须改
+python -c "import secrets;print(secrets.token_urlsafe(18))"   # 生成一个随机长串填进去
+```
+
+> 没配 `AUTH_ADMIN_PASSWORD`（或只填空白）时，`Settings()` 直接抛 `ValidationError`、uvicorn 起不来（实测 exit 1）。这一条是硬约束：P10.1 移除了 P7 留下的那个演示默认口令，因为那串口令曾经跟着 README 一起进了公开仓库，并已从 git history 里清理。
+
 **① 起依赖（Qdrant + API）**
 
 ```bash
@@ -236,7 +245,7 @@ tests/          408 passed / 4 skipped（4 个为真实外部依赖集成测试�
 
 业务接口（`/resumes`、`/jobs`、`/talent`、`/match`）从 P7 起全部要 Bearer token；`/healthz` 与 `/auth/*` 公开。
 
-- 首次启动自动创建管理员账号 `admin`；口令取环境变量 `AUTH_ADMIN_PASSWORD`，没配时用 `app/config.py` 里的**开发默认值**（已存在则不覆盖密码）。公开部署前请显式设置 `AUTH_ADMIN_PASSWORD` 与 `JWT_SECRET`，并在「个人中心」改掉默认口令；
+- 首次启动自动创建管理员账号 `admin`，口令只从环境变量 `AUTH_ADMIN_PASSWORD` 读，**没有兜底默认值**：不配就抛 `ValidationError` 拒绝启动（P10.1）。已存在同名用户则不覆盖其密码；
 - 新账号只能凭**一次性邀请码**注册：管理员 `POST /invitations` 拿码 → `POST /auth/register` 用码，码立刻作废；
 - 管理员可用 `GET /users` 看账号、`PATCH /users/{id}/status` 停用；停用后旧 token 立刻 403（角色与状态以库里为准）；
 - 演示前端有登录卡片，「评测与设置 → 账号与邀请码」里能发码、停用账号。

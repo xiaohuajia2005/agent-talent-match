@@ -22,6 +22,10 @@ os.environ.setdefault("REPORT_DB_PATH", str(_TMP_DATA / "app.sqlite"))
 # P7：账号库同样落临时目录，且用固定的测试密钥（不读 .env，避免污染生产账号库）
 os.environ.setdefault("AUTH_DB_PATH", str(_TMP_DATA / "auth.sqlite"))
 os.environ.setdefault("JWT_SECRET", "pytest-secret-not-for-production")
+# P10.1：app.config 不再给 AUTH_ADMIN_PASSWORD 兜底默认值（没配就拒绝启动），
+# 所以测试必须自己给一个。`setdefault` 而不是硬写，便于本地临时覆盖；
+# 环境变量的优先级高于 .env，本地那套 admin 账号库不会被这里带偏。
+os.environ.setdefault("AUTH_ADMIN_PASSWORD", "pytest-admin-not-for-production")
 # P8：本机 .env 里有真阿里云 OSS 凭证，pydantic-settings 会把 .env 读进来，
 # 导致单测真的往生产桶里传文件、走 302 去外网。这里统一压成空串（空串优先于 .env），
 # 让所有用例默认走「无对象存储」分支；要测云端形态的用例自己显式传 Settings 或打桩。
@@ -42,7 +46,8 @@ from app.config import get_settings  # noqa: E402
 from app.main import app  # noqa: E402
 
 ADMIN_USERNAME = "admin"
-ADMIN_PASSWORD = "***REMOVED***"
+# 与上面注入的 AUTH_ADMIN_PASSWORD 保持一致：用例里不要再写字面量口令
+ADMIN_PASSWORD = os.environ["AUTH_ADMIN_PASSWORD"]
 
 
 @pytest.fixture()

@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# 已知弱口令 / 文档里的占位符：只告警不阻断（本地演示可能临时用），但每次启动都会喊一声。
+# 历史口令用 "admin" + "123" 拼出来，纯粹是为了让这个字面量不出现在当前代码与 git history 里
+# （P10.1 做过一次历史清理，任何地方再写完整字面量都算把清理结果又写回去了）。
+_WEAK_ADMIN_PASSWORDS = frozenset(
+    {
+        "admin" + "123",
+        "admin",
+        "password",
+        "passw0rd",
+        "123456",
+        "12345678",
+        "change-me-before-deploy",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -150,9 +166,34 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = Field(default=720, ge=5, le=60 * 24 * 30)
     # 默认管理员：启动时若 users 表里没有这个用户名就自动建一个（密码只在这里读一次）
     auth_admin_username: str = "admin"
-    auth_admin_password: str = "***REMOVED***"
+    # P10.1：口令**没有**兜底默认值。不配 AUTH_ADMIN_PASSWORD 就构造不出 Settings，
+    # 服务直接起不来——宁可启动失败，也不给一个公开仓库里人人可查的默认口令。
+    # 校验见下方 `_require_admin_password`。
+    auth_admin_password: str = ""
     # 账号库路径；留空则与报告业务库共用同一个 sqlite 文件（users / invitation_codes 两张表）
     auth_db_path: str = ""
+
+    # ---------- 配置校验（P10.1）----------
+    @model_validator(mode="after")
+    def _require_admin_password(self) -> "Settings":
+        """没有 `AUTH_ADMIN_PASSWORD` 就拒绝启动。
+
+        背景：P7 曾把一个演示用的默认口令硬编码进代码，又抄进 README，口令跟着公开仓库
+        一起泄露，且任何照文档起来的实例口令都一样。现在改成「不给默认值，启动即失败」，
+        把口令的选择权交回部署者；弱口令/占位符仍然放行（本地演示要用），但每次启动都告警。
+        """
+        password = self.auth_admin_password.strip()
+        if not password:
+            raise ValueError(
+                "缺少环境变量 AUTH_ADMIN_PASSWORD，服务拒绝启动（不再提供任何默认口令）。"
+                "请在 .env 或环境变量里设置管理员初始口令，"
+                "可用 `python -c \"import secrets;print(secrets.token_urlsafe(18))\"` 生成。"
+            )
+        if password.lower() in _WEAK_ADMIN_PASSWORDS:
+            logging.getLogger("app.config").warning(
+                "AUTH_ADMIN_PASSWORD 命中了内置弱口令名单或仍是占位符，对外部署前必须换成随机长串"
+            )
+        return self
 
     # ---------- 便利属性 ----------
     @property

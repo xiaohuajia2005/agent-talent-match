@@ -1,17 +1,20 @@
 """P10 账号安全与生命周期：自助改密、管理员重置、改显示名、旧 token 作废。
 
-约定同 test_auth.py：默认管理员 admin / ***REMOVED*** 由 conftest 建好；每个用例自己造
+约定同 test_auth.py：默认管理员 admin / 测试口令（conftest 注入）由 conftest 建好；每个用例自己造
 带 uuid 后缀的普通用户，绝不改 admin 的口令（`admin_token` 是 session 级 fixture，
 改了会拖垮其它用例）。
 """
 
 from __future__ import annotations
 
+import os
 import uuid
 
 from fastapi.testclient import TestClient
 
 from app.main import app
+
+ADMIN_PASSWORD = os.environ["AUTH_ADMIN_PASSWORD"]
 
 
 def _name(prefix: str) -> str:
@@ -148,7 +151,7 @@ def test_admin_cannot_reset_own_password(authed_client: TestClient) -> None:
     resp = authed_client.patch(f"/users/{me['id']}/reset_password")
     assert resp.status_code == 403
     # 自己改要走 PATCH /auth/password，admin 的口令不该被动过
-    assert _login(TestClient(app), "admin", "***REMOVED***").status_code == 200
+    assert _login(TestClient(app), "admin", ADMIN_PASSWORD).status_code == 200
 
 
 def test_reset_requires_admin_and_known_user(
